@@ -382,10 +382,8 @@ struct ContentView: View {
         ProTraining(
             fielder: Binding(get: { fielderRaw }, set: pickFielder),
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
-            hasPendingRep: pendingRep != nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
-            onSafe: { logCall(.safe) },
             onUndo: undoLastRep
         )
     }

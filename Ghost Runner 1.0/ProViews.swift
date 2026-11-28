@@ -8,13 +8,10 @@ struct ProTraining {
     var fielder: Binding<String>
     /// The play called (Home to 1st only); nil in other drills
     var playType: Binding<String>?
-    /// A rep has started and hasn't been logged yet (it's an out unless "safe" is called)
-    var hasPendingRep: Bool
     /// "6 · Shortstop · Out" once logged, until the next rep starts
     var lastLogged: String?
     /// Voice logging state; nil when voice is off
     var voice: VoiceDisplay?
-    var onSafe: () -> Void
     var onUndo: () -> Void
 }
 
@@ -83,7 +80,7 @@ struct FielderCard: View {
     }
 }
 
-/// The mic line, then SAFE while a rep is open, then "Logged … Undo"
+/// The mic line, then "Logged … Undo" once a rep is logged (calls are by voice; no buttons to tap)
 struct OutcomeBar: View {
     let pro: ProTraining
 
@@ -98,21 +95,7 @@ struct OutcomeBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
             }
-            if pro.hasPendingRep {
-                Button(action: pro.onSafe) {
-                    VStack(spacing: 2) {
-                        Text("SAFE")
-                            .font(.title3.weight(.heavy))
-                        Text("No call = out")
-                            .font(.caption.weight(.semibold))
-                            .opacity(0.8)
-                    }
-                    .foregroundStyle(Theme.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(Theme.alert, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                }
-                .buttonStyle(PressableButtonStyle())
-            } else if let lastLogged = pro.lastLogged {
+            if let lastLogged = pro.lastLogged {
                 HStack {
                     Label("Logged: \(lastLogged)", systemImage: "checkmark.circle.fill")
                         .font(.subheadline.weight(.semibold))
