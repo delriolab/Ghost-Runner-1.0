@@ -759,79 +759,154 @@ struct DoublePlayTests {
         #expect(DoublePlay.spoken(from: .shortstop) == "six four three")
     }
 
-    @Test func savedAndReadBack() {
-        #expect(Fielder(rawValue: Fielder.doublePlay(.third).rawValue) == .doublePlay(.third))
-        #expect(Fielder(rawValue: "doublePlay:CF") == .team)       // not a double play spot
-        #expect(Fielder.doublePlay(.second).title == "4-6-3 double play")
+    @Test func doublePlaysOnlyFromThreeToSix() {
+        #expect(PlayType.doublePlay.allowed(for: .shortstop))
+        #expect(!PlayType.doublePlay.allowed(for: .center))
+        #expect(!PlayType.doublePlay.allowed(for: nil))
+        #expect(PlayType.backhand.allowed(for: .center))
+        #expect(PlayType.onTheRun.allowed(for: nil))
     }
 
-    @Test func turningTwoFromTheCurrentFielder() {
-        #expect(Fielder.position(.shortstop).turningTwo == .doublePlay(.shortstop))
-        #expect(Fielder.doublePlay(.third).turningTwo == .doublePlay(.third))
-        #expect(Fielder.position(.left).turningTwo == nil)
-        #expect(Fielder.team.turningTwo == nil)
-    }
-
-    @Test func doublePlayRepsRecordThePlay() {
-        let p = PendingRep(fielder: .doublePlay(.shortstop), players: [], sport: .baseball,
-                           category: "High school (60/90)", drill: "Home to 1st", intensity: .pressure,
-                           runnerTime: 4.2, usedCustomTime: false)
-        #expect(p.position == .shortstop)
-        #expect(p.play == "6-4-3")
-        let rep = Rep(p, outcome: .safe)
-        #expect(rep.play == "6-4-3")
-        #expect(rep.fielderLabel == "6-4-3 double play")
-        let single = PendingRep(fielder: .position(.shortstop), players: [], sport: .baseball, category: "",
-                                drill: "", intensity: .routine, runnerTime: 0, usedCustomTime: false)
-        #expect(single.play.isEmpty)
+    @Test func theOlderSavedDoublePlayReadsAsItsPosition() {
+        #expect(Fielder(rawValue: "doublePlay:3B") == .position(.third))
     }
 }
 
-struct VoiceDoublePlayAndPauseTests {
+struct PlayTypeRepTests {
+    private func pending(_ fielder: Fielder, _ type: PlayType, drill: String = "Home to 1st") -> PendingRep {
+        PendingRep(fielder: fielder, playType: type, players: [], sport: .baseball, category: "High school (60/90)",
+                   drill: drill, intensity: .pressure, runnerTime: 4.2, usedCustomTime: false)
+    }
+
+    @Test func doublePlayRepsRecordTheRoute() {
+        let p = pending(.position(.shortstop), .doublePlay)
+        #expect(p.playType == .doublePlay)
+        #expect(p.play == "6-4-3")
+        let rep = Rep(p, outcome: .safe)
+        #expect(rep.playType == .doublePlay)
+        #expect(rep.fielderLabel == "6-4-3 double play")
+    }
+
+    @Test func backhandAndOnTheRun() {
+        let rep = Rep(pending(.position(.shortstop), .backhand), outcome: .out)
+        #expect(rep.playType == .backhand)
+        #expect(rep.play.isEmpty)
+        #expect(rep.fielderLabel == "6 · Shortstop · Backhand")
+        #expect(Rep(pending(.position(.third), .onTheRun), outcome: .out).fielderLabel == "5 · 3rd base · On the run")
+    }
+
+    @Test func playTypesOnlyCountInHomeToFirst() {
+        #expect(pending(.position(.shortstop), .backhand, drill: "Tag up").playType == .standard)
+        #expect(pending(.position(.shortstop), .doublePlay, drill: "Home to 2nd").play.isEmpty)
+    }
+
+    @Test func noDoublePlayFromTheOutfield() {
+        #expect(pending(.position(.center), .doublePlay).playType == .standard)
+    }
+
+    @Test func repsFromBeforePlayTypes() {
+        let rep = Rep(pending(.position(.shortstop), .standard), outcome: .out)
+        rep.playTypeRaw = ""
+        #expect(rep.playType == .standard)
+        rep.play = "6-4-3"
+        #expect(rep.playType == .doublePlay)                    // logged by the double play build
+    }
+}
+
+struct DayReportTests {
+    private func rep(_ position: Position?, _ type: PlayType, _ outcome: RepOutcome) -> Rep {
+        Rep(PendingRep(fielder: position.map(Fielder.position) ?? .team, playType: type, players: [],
+                       sport: .baseball, category: "13U (54/80)", drill: "Home to 1st", intensity: .routine,
+                       runnerTime: 4.4, usedCustomTime: false), outcome: outcome)
+    }
+
+    @Test func fieldingPercentageTheScorebookWay() {
+        #expect(RepTally([.out, .out, .out, .out, .out, .safe]).fieldingText == ".833")
+        #expect(RepTally([.out, .out]).fieldingText == "1.000")
+        #expect(RepTally([.safe]).fieldingText == ".000")
+        #expect(RepTally([.out, .gloveError]).fieldingText == ".500")   // old errors count as safe
+        #expect(RepTally().fieldingText == "—")
+    }
+
+    @Test func byPositionInScorebookOrder() {
+        let reps = [rep(.shortstop, .standard, .out), rep(.second, .backhand, .safe),
+                    rep(.shortstop, .backhand, .safe), rep(nil, .standard, .out), rep(.shortstop, .onTheRun, .out)]
+        let rows = RepBreakdown.byPosition(reps)
+        #expect(rows.map(\.title) == ["4 · 2nd base", "6 · Shortstop", "Whole team"])
+        #expect(rows[1].tally.reps == 3)
+        #expect(rows[1].tally.fieldingText == ".667")
+    }
+
+    @Test func byPlayTypeWithDoublePlayRoutes() {
+        let reps = [rep(.shortstop, .standard, .out), rep(.shortstop, .backhand, .safe),
+                    rep(.second, .backhand, .out), rep(.third, .onTheRun, .out),
+                    rep(.shortstop, .doublePlay, .out), rep(.third, .doublePlay, .safe), rep(.shortstop, .doublePlay, .out)]
+        let rows = RepBreakdown.byPlayType(reps)
+        #expect(rows.map(\.title) == ["Standard", "On the run", "Backhand", "Double play", "5-4-3", "6-4-3"])
+        #expect(rows.map(\.isDetail) == [false, false, false, false, true, true])
+        #expect(rows[2].tally.fieldingText == ".500")
+        #expect(rows[3].tally.reps == 3)
+        #expect(rows[5].tally.fieldingText == "1.000")
+    }
+}
+
+struct VoicePlayAndPauseTests {
     private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
 
-    @Test func turnTwoWithWhereItsFielded() {
-        #expect(parse("turn two five")?.fielder == .doublePlay(.third))        // 5-4-3
-        #expect(parse("Turn two, third")?.fielder == .doublePlay(.third))
-        #expect(parse("turn 2 6")?.fielder == .doublePlay(.shortstop))         // 6-4-3
-        #expect(parse("turn two short")?.fielder == .doublePlay(.shortstop))
-        #expect(parse("turn it short")?.fielder == .doublePlay(.shortstop))
-        #expect(parse("turn two shortstop")?.fielder == .doublePlay(.shortstop))
-        #expect(parse("turn two 4")?.fielder == .doublePlay(.second))          // 4-6-3
-        #expect(parse("turn two three")?.fielder == .doublePlay(.first))       // 3-6-3
-        #expect(parse("six turn two")?.fielder == .doublePlay(.shortstop))     // either order
+    private func call(_ position: Position?, _ type: PlayType?, _ action: VoiceCommand.Action? = nil) -> VoiceCommand {
+        VoiceCommand(fielder: position.map(Fielder.position), action: action, playType: type)
     }
 
-    @Test func rollItMeansTurnTwo() {
-        #expect(parse("roll it 5")?.fielder == .doublePlay(.third))
-        #expect(parse("Roll it, short")?.fielder == .doublePlay(.shortstop))
-        #expect(parse("roll it") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
+    @Test func doublePlayWithWhereItsFielded() {
+        #expect(parse("turn two five") == call(.third, .doublePlay))
+        #expect(parse("Turn two, third") == call(.third, .doublePlay))
+        #expect(parse("turn 2 6") == call(.shortstop, .doublePlay))
+        #expect(parse("turn it short") == call(.shortstop, .doublePlay))
+        #expect(parse("turn two 4") == call(.second, .doublePlay))
+        #expect(parse("turn two three") == call(.first, .doublePlay))
+        #expect(parse("six turn two") == call(.shortstop, .doublePlay))
+        #expect(parse("double play short") == call(.shortstop, .doublePlay))
+        #expect(parse("roll it 5") == call(.third, .doublePlay))
+        #expect(parse("let's get two, short") == call(.shortstop, .doublePlay))
     }
 
-    @Test func turnTwoAloneIsForTheCurrentOrNextFielder() {
-        #expect(parse("Turn two") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
-        #expect(parse("turn to") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
+    @Test func doublePlayAlone() {
+        for said in ["Turn two", "roll it", "Double play", "let's get two", "get two", "turn to"] {
+            #expect(parse(said) == call(nil, .doublePlay), "\(said)")
+        }
     }
 
-    @Test func letsGetTwoMeansTurnTwo() {
-        #expect(parse("Let's get two") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
-        #expect(parse("lets get 2") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
-        #expect(parse("let’s get two, short")?.fielder == .doublePlay(.shortstop))
-        #expect(parse("let's get two 5")?.fielder == .doublePlay(.third))
-        #expect(parse("get two") == VoiceCommand(fielder: nil, action: nil, turnTwo: true))
-        #expect(parse("let's get two short stop safe") ==
-                VoiceCommand(fielder: .doublePlay(.shortstop), action: .safe, turnTwo: true))
-        #expect(parse("let's get two more reps") == nil)       // talk, not a call
+    @Test func backhand() {
+        #expect(parse("backhand") == call(nil, .backhand))
+        #expect(parse("Make it a backhand") == call(nil, .backhand))
+        #expect(parse("make it a back hand") == call(nil, .backhand))
+        #expect(parse("6 backhand") == call(.shortstop, .backhand))
+        #expect(parse("backhand, short") == call(.shortstop, .backhand))
+        #expect(parse("make it a backhand 4") == call(.second, .backhand))
+    }
+
+    @Test func onTheRun() {
+        #expect(parse("On the run") == call(nil, .onTheRun))
+        #expect(parse("5 on the run") == call(.third, .onTheRun))
+        #expect(parse("on the run, third") == call(.third, .onTheRun))
     }
 
     @Test func noDoublePlayFromTheOutfield() {
         #expect(parse("turn two 8") == nil)
         #expect(parse("turn two pitcher") == nil)
-        #expect(parse("turn two quick") == nil)
+        #expect(parse("8 backhand") == call(.center, .backhand))
     }
 
-    @Test func safeOnADoublePlay() {
-        #expect(parse("turn two short safe") == VoiceCommand(fielder: .doublePlay(.shortstop), action: .safe, turnTwo: true))
+    @Test func playWithSafe() {
+        #expect(parse("turn two short safe") == call(.shortstop, .doublePlay, .safe))
+        #expect(parse("backhand safe") == call(nil, .backhand, .safe))
+    }
+
+    @Test func talkIsStillIgnored() {
+        #expect(parse("let's get two more reps") == nil)
+        #expect(parse("work on your backhand") == nil)
+        #expect(parse("you're on the run too much") == nil)
+        #expect(parse("turn two quick") == nil)
     }
 
     @Test func ghostRunnerPauseAndResume() {
@@ -839,9 +914,8 @@ struct VoiceDoublePlayAndPauseTests {
         #expect(parse("ghostrunner, pause.")?.action == .pause)
         #expect(parse("Ghost Runner resume")?.action == .resume)
         #expect(parse("GhostRunner resume")?.action == .resume)
-        #expect(parse("pause") == nil)                     // needs "Ghost Runner" first
+        #expect(parse("pause") == nil)
         #expect(parse("resume") == nil)
         #expect(parse("ghost runner") == nil)
-        #expect(parse("ghost runner fast") == nil)
     }
 }

@@ -6,6 +6,8 @@ import SwiftData
 /// What the training screen needs for Pro; nil in the free app
 struct ProTraining {
     var fielder: Binding<String>
+    /// The play called (Home to 1st only); nil in other drills
+    var playType: Binding<String>?
     /// A rep has started and hasn't been logged yet (it's an out unless "safe" is called)
     var hasPendingRep: Bool
     /// "6 · Shortstop · Out" once logged, until the next rep starts
@@ -33,38 +35,55 @@ struct VoiceDisplay: Equatable {
     var color: Color { status == .listening ? Theme.accent : Theme.connecting }
 }
 
-/// "Fielding: 6 · Shortstop" — a position, or the whole team (player names are on hold for now)
+/// "Fielding: 6 · Shortstop" and, in Home to 1st, "Play: Backhand" (player names are on hold for now)
 struct FielderCard: View {
-    @Binding var selection: String
+    @Binding var fielder: String
+    var playType: Binding<String>?
 
-    private static let teamTitle = "Whole team"
+    private var current: Fielder { Fielder(rawValue: fielder) }
 
-    private var options: [(title: String, fielder: Fielder)] {
-        ([Fielder.team] + Position.allCases.map(Fielder.position) + DoublePlay.starts.map(Fielder.doublePlay))
-            .map { ($0.title, $0) }
-    }
+    private var fielderOptions: [Fielder] { [.team] + Position.allCases.map(Fielder.position) }
 
-    private var titleBinding: Binding<String> {
+    private var fielderTitle: Binding<String> {
         Binding(
-            get: {
-                let current = Fielder(rawValue: selection)
-                return options.first { $0.fielder == current }?.title ?? Self.teamTitle
-            },
+            get: { current.title },
             set: { title in
-                if let option = options.first(where: { $0.title == title }) {
-                    selection = option.fielder.rawValue
-                }
+                if let picked = fielderOptions.first(where: { $0.title == title }) { fielder = picked.rawValue }
             }
         )
     }
 
+    /// "Double play (6-4-3)" when there's a route from the current spot; not offered where there isn't
+    private func title(_ type: PlayType) -> String {
+        guard type == .doublePlay, let name = current.position.flatMap(DoublePlay.name(from:)) else { return type.title }
+        return "\(type.title) (\(name))"
+    }
+
+    private var playOptions: [PlayType] { PlayType.allCases.filter { $0.allowed(for: current.position) } }
+
     var body: some View {
-        PickerRow(label: "Fielding", options: options.map(\.title), selection: titleBinding)
-            .card()
+        VStack(spacing: 0) {
+            PickerRow(label: "Fielding", options: fielderOptions.map(\.title), selection: fielderTitle)
+            if let playType {
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(height: 0.5)
+                    .padding(.leading, 16)
+                PickerRow(label: "Play", options: playOptions.map(title), selection: Binding(
+                    get: { title(PlayType(rawValue: playType.wrappedValue) ?? .standard) },
+                    set: { picked in
+                        if let type = playOptions.first(where: { title($0) == picked }) {
+                            playType.wrappedValue = type.rawValue
+                        }
+                    }
+                ))
+            }
+        }
+        .card()
     }
 }
 
-/// Out / Safe / Glove error / Throwing error after each rep, then "Logged … Undo"
+/// The mic line, then SAFE while a rep is open, then "Logged … Undo"
 struct OutcomeBar: View {
     let pro: ProTraining
 
@@ -115,15 +134,15 @@ struct OutcomeBar: View {
 
 // MARK: - History
 
-/// Every logged rep, newest first, grouped by day with Out totals
+/// One row per practice day, newest first; each opens that day's report
 struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
 
-    private var days: [(day: Date, reps: [Rep])] {
+    private var days: [(day: Date, tally: RepTally)] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
-        return grouped.keys.sorted(by: >).map { ($0, grouped[$0] ?? []) }
+        return grouped.keys.sorted(by: >).map { ($0, RepTally(grouped[$0]!.map(\.outcome))) }
     }
 
     var body: some View {
@@ -135,18 +154,28 @@ struct RepHistoryView: View {
                     .listRowBackground(Theme.card)
             }
             ForEach(days, id: \.day) { day in
-                Section {
-                    ForEach(day.reps) { rep in
-                        RepRow(rep: rep)
-                            .listRowBackground(Theme.card)
+                NavigationLink {
+                    // Pushed screens don't always inherit the store, so hand it over
+                    DayReportView(day: day.day).modelContainer(context.container)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(day.day.formatted(.dateTime.weekday(.wide).month().day()))
+                                .font(.headline)
+                                .foregroundStyle(Theme.text)
+                            Text("\(day.tally.reps) reps")
+                                .font(.caption)
+                                .foregroundStyle(Theme.label)
+                        }
+                        Spacer()
+                        Text(day.tally.fieldingText)
+                            .font(.title3.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text)
                     }
-                    .onDelete { offsets in
-                        for i in offsets { context.delete(day.reps[i]) }
-                        try? context.save()
-                    }
-                } header: {
-                    DayHeader(day: day.day, tally: RepTally(day.reps.map(\.outcome)))
+                    .padding(.vertical, 4)
                 }
+                .listRowBackground(Theme.card)
             }
         }
         .scrollContentBackground(.hidden)
@@ -156,27 +185,114 @@ struct RepHistoryView: View {
     }
 }
 
-private struct DayHeader: View {
+/// One practice day: team fielding % on top, then broken down by position or by play type,
+/// then every rep (swipe to delete one)
+struct DayReportView: View {
     let day: Date
-    let tally: RepTally
+    @Environment(\.modelContext) private var context
+    @Query private var reps: [Rep]
+    @State private var breakdown = Breakdown.position
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(day.formatted(.dateTime.weekday(.wide).month().day()))
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.text)
-            Text(summary)
-                .font(.caption)
-                .foregroundStyle(Theme.label)
-        }
-        .textCase(nil)
+    enum Breakdown: String, CaseIterable, Identifiable {
+        case position = "By position"
+        case playType = "By play type"
+        var id: String { rawValue }
     }
 
-    private var summary: String {
-        var parts = ["\(tally.reps) reps", "\(tally.outs) outs (\(tally.outRateText))"]
-        if tally.gloveErrors > 0 { parts.append("\(tally.gloveErrors) glove E") }
-        if tally.throwingErrors > 0 { parts.append("\(tally.throwingErrors) throwing E") }
-        return parts.joined(separator: " · ")
+    init(day: Date) {
+        self.day = day
+        let start = day
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+        _reps = Query(filter: #Predicate<Rep> { $0.date >= start && $0.date < end },
+                      sort: \Rep.date, order: .reverse)
+    }
+
+    private var tally: RepTally { RepTally(reps.map(\.outcome)) }
+
+    private var rows: [RepBreakdown.Row] {
+        switch breakdown {
+        case .position: RepBreakdown.byPosition(reps)
+        case .playType: RepBreakdown.byPlayType(reps)
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 4) {
+                    Text("TEAM FIELDING %")
+                        .font(.caption.weight(.bold))
+                        .tracking(1.5)
+                        .foregroundStyle(Theme.label)
+                    Text(tally.fieldingText)
+                        .font(.system(size: 64, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                    Text("\(tally.outs) outs in \(tally.reps) reps")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.label)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .listRowBackground(Theme.card)
+            }
+
+            Section {
+                Picker("Breakdown", selection: $breakdown) {
+                    ForEach(Breakdown.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
+                ForEach(rows) { row in
+                    BreakdownRow(row: row)
+                        .listRowBackground(Theme.card)
+                }
+            }
+
+            Section {
+                ForEach(reps) { rep in
+                    RepRow(rep: rep)
+                        .listRowBackground(Theme.card)
+                }
+                .onDelete { offsets in
+                    for i in offsets { context.delete(reps[i]) }
+                    try? context.save()
+                }
+            } header: {
+                Text("All reps")
+                    .foregroundStyle(Theme.label)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle(day.formatted(.dateTime.weekday(.abbreviated).month().day()))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// "6 · Shortstop      9 of 11    .818"
+private struct BreakdownRow: View {
+    let row: RepBreakdown.Row
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(row.title)
+                .font(row.isDetail ? .subheadline : .body)
+                .foregroundStyle(row.isDetail ? Theme.label : Theme.text)
+                .padding(.leading, row.isDetail ? 16 : 0)
+            Spacer()
+            Text("\(row.tally.outs) of \(row.tally.reps)")
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(Theme.label)
+            Text(row.tally.fieldingText)
+                .font(.body.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .frame(minWidth: 56, alignment: .trailing)
+        }
     }
 }
 
@@ -210,8 +326,7 @@ private struct RepRow: View {
     private var color: Color {
         switch rep.outcome {
         case .out: Theme.ready
-        case .safe: Theme.alert
-        case .gloveError, .throwingError: Theme.connecting
+        case .safe, .gloveError, .throwingError: Theme.alert
         }
     }
 }

@@ -138,7 +138,7 @@ struct SetupView: View {
                     .opacity(customTimeEnabled ? 0.4 : 1)
 
                 if let pro {
-                    FielderCard(selection: pro.fielder)
+                    FielderCard(fielder: pro.fielder, playType: pro.playType)
                 }
 
                 CustomTimeCard(isOn: $customTimeEnabled, time: $customTime)

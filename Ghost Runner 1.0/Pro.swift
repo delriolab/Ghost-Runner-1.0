@@ -93,7 +93,33 @@ enum DoublePlay {
     }
 }
 
-/// How the rep ended. Errors count as safe but are kept apart so coaches can see why.
+/// The kind of play the coach called. Play types are called in the Home to 1st drill only;
+/// every other drill (and Home to 1st with nothing called) is a standard play.
+enum PlayType: String, CaseIterable, Identifiable {
+    case standard, onTheRun, backhand, doublePlay
+
+    /// The drill play types are called in
+    static let drill = "Home to 1st"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: "Standard"
+        case .onTheRun: "On the run"
+        case .backhand: "Backhand"
+        case .doublePlay: "Double play"
+        }
+    }
+
+    /// Whether this play can be made from that spot (double plays start at 3, 4, 5 or 6)
+    func allowed(for position: Position?) -> Bool {
+        guard self == .doublePlay else { return true }
+        return position.flatMap(DoublePlay.route(from:)) != nil
+    }
+}
+
+/// How the rep ended. Old test builds also logged errors; those count as safe.
 enum RepOutcome: String, CaseIterable, Codable {
     case out, safe, gloveError, throwingError
 
@@ -156,6 +182,8 @@ final class Rep {
     var outcomeRaw: String = RepOutcome.out.rawValue
     /// "6-4-3" for a double play rep; empty otherwise
     var play: String = ""
+    /// PlayType raw value; empty in reps from before play types
+    var playTypeRaw: String = ""
 
     init(_ pending: PendingRep, outcome: RepOutcome, at date: Date = Date()) {
         self.date = date
@@ -163,6 +191,7 @@ final class Rep {
         self.playerName = pending.playerName
         self.positionRaw = pending.position?.rawValue ?? ""
         self.play = pending.play
+        self.playTypeRaw = pending.playType.rawValue
         self.sportRaw = pending.sport.rawValue
         self.category = pending.category
         self.drill = pending.drill
@@ -176,15 +205,20 @@ final class Rep {
     var position: Position? { Position(rawValue: positionRaw) }
     var intensity: Intensity? { Intensity(rawValue: intensityRaw) }
 
-    /// "Jake #7 · SS", "6 · Shortstop", "6-4-3 double play", or "Team"
+    var playType: PlayType {
+        PlayType(rawValue: playTypeRaw) ?? (play.isEmpty ? .standard : .doublePlay)
+    }
+
+    /// "6 · Shortstop", "6 · Shortstop · Backhand", "6-4-3 double play", or "Team"
     var fielderLabel: String {
-        if !play.isEmpty { return "\(play) double play" }
-        return switch (playerName.isEmpty, position) {
+        if playType == .doublePlay, !play.isEmpty { return "\(play) double play" }
+        let who = switch (playerName.isEmpty, position) {
         case (false, let position?): "\(playerName) · \(position.rawValue)"
         case (false, nil): playerName
         case (true, let position?): position.numberedTitle
         case (true, nil): "Team"
         }
+        return playType == .standard ? who : "\(who) · \(playType.title)"
     }
 }
 
@@ -194,16 +228,17 @@ final class Rep {
 enum Fielder: Equatable {
     case team
     case position(Position)
-    /// A double play fielded at this position (5-4-3 from third, and so on)
-    case doublePlay(Position)
     case player(UUID)
+
+    /// Saved by the build before play types: a double play fielded at that position
+    static let legacyDoublePlayPrefix = "doublePlay:"
 
     init(rawValue: String) {
         if rawValue.hasPrefix("position:"), let p = Position(rawValue: String(rawValue.dropFirst(9))) {
             self = .position(p)
-        } else if rawValue.hasPrefix("doublePlay:"), let p = Position(rawValue: String(rawValue.dropFirst(11))),
-                  DoublePlay.route(from: p) != nil {
-            self = .doublePlay(p)
+        } else if rawValue.hasPrefix(Self.legacyDoublePlayPrefix),
+                  let p = Position(rawValue: String(rawValue.dropFirst(Self.legacyDoublePlayPrefix.count))) {
+            self = .position(p)
         } else if rawValue.hasPrefix("player:"), let id = UUID(uuidString: String(rawValue.dropFirst(7))) {
             self = .player(id)
         } else {
@@ -215,27 +250,20 @@ enum Fielder: Equatable {
         switch self {
         case .team: "team"
         case .position(let p): "position:\(p.rawValue)"
-        case .doublePlay(let p): "doublePlay:\(p.rawValue)"
         case .player(let id): "player:\(id.uuidString)"
         }
     }
 
-    /// The double play for this fielder's spot, if there is one ("turn two" with 6 up → 6-4-3)
-    var turningTwo: Fielder? {
-        switch self {
-        case .position(let p), .doublePlay(let p):
-            DoublePlay.route(from: p) == nil ? nil : .doublePlay(p)
-        case .team, .player:
-            nil
-        }
+    var position: Position? {
+        if case .position(let p) = self { return p }
+        return nil
     }
 
-    /// "Whole team", "6 · Shortstop", "6-4-3 double play" (players aren't shown for now)
+    /// "Whole team" or "6 · Shortstop" (players aren't shown for now)
     var title: String {
         switch self {
         case .team, .player: "Whole team"
         case .position(let p): p.numberedTitle
-        case .doublePlay(let p): "\(DoublePlay.name(from: p) ?? "") double play"
         }
     }
 
@@ -250,6 +278,7 @@ struct PendingRep: Equatable {
     let fielder: Fielder
     let playerName: String
     let position: Position?
+    let playType: PlayType
     /// "6-4-3" for a double play; empty otherwise
     let play: String
     let sport: Sport
@@ -259,23 +288,22 @@ struct PendingRep: Equatable {
     let runnerTime: Double
     let usedCustomTime: Bool
 
-    init(fielder: Fielder, players: [Player], sport: Sport, category: String, drill: String,
-         intensity: Intensity, runnerTime: Double, usedCustomTime: Bool) {
+    init(fielder: Fielder, playType: PlayType = .standard, players: [Player], sport: Sport, category: String,
+         drill: String, intensity: Intensity, runnerTime: Double, usedCustomTime: Bool) {
         // A player who has since been deleted counts for the team
         let player = fielder.playerID.flatMap { id in players.first { $0.id == id } }
         self.fielder = player == nil && fielder.playerID != nil ? .team : fielder
         self.playerName = player?.displayName ?? ""
-        switch fielder {
-        case .position(let p): self.position = p
-        case .doublePlay(let p): self.position = p
-        case .player: self.position = player?.position
-        case .team: self.position = nil
+        let position: Position? = switch fielder {
+        case .position(let p): p
+        case .player: player?.position
+        case .team: nil
         }
-        if case .doublePlay(let p) = fielder {
-            self.play = DoublePlay.name(from: p) ?? ""
-        } else {
-            self.play = ""
-        }
+        self.position = position
+        // Play types only count in their drill, and only where the play can be made
+        let type = drill == PlayType.drill && playType.allowed(for: position) ? playType : .standard
+        self.playType = type
+        self.play = type == .doublePlay ? position.flatMap(DoublePlay.name(from:)) ?? "" : ""
         self.sport = sport
         self.category = category
         self.drill = drill
@@ -287,9 +315,9 @@ struct PendingRep: Equatable {
 
 extension PendingRep {
     /// The same rep credited to someone else, e.g. when the coach names the fielder in the call
-    func crediting(_ fielder: Fielder, players: [Player]) -> PendingRep {
-        PendingRep(fielder: fielder, players: players, sport: sport, category: category, drill: drill,
-                   intensity: intensity, runnerTime: runnerTime, usedCustomTime: usedCustomTime)
+    func crediting(_ fielder: Fielder, playType: PlayType, players: [Player]) -> PendingRep {
+        PendingRep(fielder: fielder, playType: playType, players: players, sport: sport, category: category,
+                   drill: drill, intensity: intensity, runnerTime: runnerTime, usedCustomTime: usedCustomTime)
     }
 }
 
@@ -321,6 +349,54 @@ struct RepTally: Equatable {
 
     /// "75%" or "—"
     var outRateText: String { outRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—" }
+
+    /// Fielding percentage the scorebook way: ".833", "1.000", or "—"
+    var fieldingText: String {
+        guard let outRate else { return "—" }
+        let thousandths = Int((outRate * 1000).rounded())
+        return thousandths >= 1000 ? "1.000" : String(format: ".%03d", thousandths)
+    }
+}
+
+/// A practice day's reps grouped for the report
+enum RepBreakdown {
+    struct Row: Equatable, Identifiable {
+        let title: String
+        let tally: RepTally
+        /// Indented under the row above (double play routes)
+        var isDetail = false
+        var id: String { title }
+    }
+
+    /// One row per position (in scorebook order), then reps with no position as "Whole team"
+    static func byPosition(_ reps: [Rep]) -> [Row] {
+        let grouped = Dictionary(grouping: reps) { $0.position }
+        var rows = Position.allCases.compactMap { position in
+            grouped[position].map { Row(title: position.numberedTitle, tally: RepTally($0.map(\.outcome))) }
+        }
+        if let team = grouped[nil] {
+            rows.append(Row(title: "Whole team", tally: RepTally(team.map(\.outcome))))
+        }
+        return rows
+    }
+
+    /// One row per play type that was used; double plays also split by route ("6-4-3")
+    static func byPlayType(_ reps: [Rep]) -> [Row] {
+        var rows: [Row] = []
+        for type in PlayType.allCases {
+            let ofType = reps.filter { $0.playType == type }
+            guard !ofType.isEmpty else { continue }
+            rows.append(Row(title: type.title, tally: RepTally(ofType.map(\.outcome))))
+            if type == .doublePlay {
+                let routes = Dictionary(grouping: ofType) { $0.play }
+                for start in DoublePlay.starts {
+                    guard let name = DoublePlay.name(from: start), let these = routes[name] else { continue }
+                    rows.append(Row(title: name, tally: RepTally(these.map(\.outcome)), isDetail: true))
+                }
+            }
+        }
+        return rows
+    }
 }
 
 // MARK: - Store

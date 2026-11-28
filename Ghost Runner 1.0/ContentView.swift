@@ -34,6 +34,8 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
+    /// The play called ("backhand", a double play); sticks like the fielder. Home to 1st only.
+    @AppStorage("proPlayType") private var playTypeRaw = PlayType.standard.rawValue
     @State private var pendingRep: PendingRep?
     @State private var lastLogged: Rep?
     /// When lastLogged was logged as an out with no call, so a late "safe" can still fix it
@@ -104,6 +106,11 @@ struct ContentView: View {
         .onChange(of: softballDrill) { resetTagUp() }
         .onAppear {
             voice.onCommand = handleVoice
+            // The build before play types saved double plays as the fielder
+            if fielderRaw.hasPrefix(Fielder.legacyDoublePlayPrefix) {
+                playTypeRaw = PlayType.doublePlay.rawValue
+                fielderRaw = Fielder(rawValue: fielderRaw).rawValue
+            }
             screenAwake.update(connected: isConnected)
             // Hand the launch delay to BLEManager so it is sent as soon as the sensor connects
             bleManager.sendDelay(selectedDelay)
@@ -303,6 +310,7 @@ struct ContentView: View {
         let saved = Fielder(rawValue: fielderRaw)
         let pending = PendingRep(
             fielder: saved.playerID == nil ? saved : .team,
+            playType: currentPlayType,
             players: ProStore.shared.players(),
             sport: sport,
             category: category(for: sport),
@@ -355,16 +363,26 @@ struct ContentView: View {
     }
 
     /// The coach named the fielder: they stay the pick, and get credit for the open rep
-    private func setFielder(_ fielder: Fielder) {
+    private var currentPlayType: PlayType { PlayType(rawValue: playTypeRaw) ?? .standard }
+
+    /// Play types are called in Home to 1st only
+    private var playTypesApply: Bool {
+        path.last.map { drill(for: $0) == PlayType.drill } ?? false
+    }
+
+    /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
+    private func setCall(fielder: Fielder, playType: PlayType) {
         fielderRaw = fielder.rawValue
+        playTypeRaw = playType.rawValue
         if let pending = pendingRep {
-            pendingRep = pending.crediting(fielder, players: ProStore.shared.players())
+            pendingRep = pending.crediting(fielder, playType: playType, players: ProStore.shared.players())
         }
     }
 
     private var proTraining: ProTraining {
         ProTraining(
-            fielder: $fielderRaw,
+            fielder: Binding(get: { fielderRaw }, set: pickFielder),
+            playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
             hasPendingRep: pendingRep != nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
@@ -405,22 +423,28 @@ struct ContentView: View {
         guard !paused else { return }
 
         var said: [String] = []
-        var fielder = command.fielder
-        if command.turnTwo && fielder == nil {
-            // "Turn two" alone: the current fielder's double play, or the number said next
-            turnTwoAt = Date()
-            fielder = Fielder(rawValue: fielderRaw).turningTwo
-            if fielder == nil { said.append("Turn two") }
-        } else if let named = fielder {
-            if case .position = named, let at = turnTwoAt,
-               Date().timeIntervalSince(at) <= DoublePlay.followUp, let doublePlay = named.turningTwo {
-                fielder = doublePlay
-            }
-            turnTwoAt = nil
+        let current = Fielder(rawValue: fielderRaw)
+        var playType = playTypesApply ? command.playType : nil
+        // "Turn two" alone, then a number: that number's double play
+        if command.fielder != nil, playType == nil, playTypesApply, let at = turnTwoAt,
+           Date().timeIntervalSince(at) <= DoublePlay.followUp {
+            playType = .doublePlay
         }
-        if let fielder {
-            setFielder(fielder)
-            said.append(spokenName(fielder))
+        turnTwoAt = command.fielder == nil && playType == .doublePlay ? Date() : nil
+
+        if command.fielder != nil || playType != nil {
+            let fielder = command.fielder ?? current
+            // A new fielder alone goes back to a standard play; a play alone keeps the fielder
+            var type = playType ?? (command.fielder != nil ? .standard : currentPlayType)
+            if !type.allowed(for: fielder.position) {
+                // "Turn two" with an outfielder up waits for the number that says where it starts
+                type = command.fielder == nil ? currentPlayType : .standard
+                if command.fielder == nil { said.append("Turn two") }
+            }
+            if fielder != current || type != currentPlayType {
+                setCall(fielder: fielder, playType: type)
+                said.append(spokenCall(fielder, type))
+            }
         }
         switch command.action {
         case .safe:
@@ -436,14 +460,28 @@ struct ContentView: View {
         if sayItBack, !said.isEmpty { voice.say(said.joined(separator: ", ")) }
     }
 
-    private func spokenName(_ fielder: Fielder) -> String {
-        switch fielder {
+    /// Picked from the Fielding list: the play stays unless it can't be made there
+    private func pickFielder(_ raw: String) {
+        let fielder = Fielder(rawValue: raw)
+        setCall(fielder: fielder, playType: currentPlayType.allowed(for: fielder.position) ? currentPlayType : .standard)
+    }
+
+    /// Picked from the Play list
+    private func pickPlayType(_ raw: String) {
+        setCall(fielder: Fielder(rawValue: fielderRaw), playType: PlayType(rawValue: raw) ?? .standard)
+    }
+
+    /// "Shortstop", "Shortstop, backhand", "six four three, double play"
+    private func spokenCall(_ fielder: Fielder, _ playType: PlayType) -> String {
+        if playType == .doublePlay, let p = fielder.position, let route = DoublePlay.spoken(from: p) {
+            return "\(route), double play"
+        }
+        let who = switch fielder {
         case .team: "Team"
         case .position(let p): p.title
-        case .doublePlay(let p): "\(DoublePlay.spoken(from: p) ?? ""), double play"
-        case .player(let id):
-            ProStore.shared.players().first { $0.id == id }?.name ?? "Player"
+        case .player(let id): ProStore.shared.players().first { $0.id == id }?.name ?? "Player"
         }
+        return playType == .standard ? who : "\(who), \(playType.title.lowercased())"
     }
 
     private func clearRep() {

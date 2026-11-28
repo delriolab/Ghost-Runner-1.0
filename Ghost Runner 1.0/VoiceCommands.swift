@@ -4,8 +4,10 @@ import Foundation
 //
 // Who's fielding: a scorebook number ("6"), a position word ("short") or a player's name ("Jake").
 // It sticks until another one is said. The only result to call is "safe": a rep with no call is an
-// out. "Undo" takes back the last rep. "Turn two", "roll it" or "let's get two" with where it's fielded calls a double
-// play (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). "Ghost Runner pause" / "Ghost Runner resume".
+// out. "Undo" takes back the last rep. "Ghost Runner pause" / "Ghost Runner resume".
+// In Home to 1st the coach can also call the play: "on the run", "backhand" ("make it a backhand"), or a
+// double play ("turn two", "roll it", "let's get two", "double play"); where it's fielded sets the
+// route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks like the fielder.
 // A call is only those words; anything with other words in it is talk and is ignored.
 
 struct VoiceCommand: Equatable {
@@ -16,11 +18,11 @@ struct VoiceCommand: Equatable {
         case resume
     }
 
-    /// Who the coach named, if anyone; a double play when "turn two" came with a fielder
+    /// Who the coach named, if anyone
     let fielder: Fielder?
     let action: Action?
-    /// "Turn two" was said; with no fielder, it's for the current one (or the next number said)
-    var turnTwo = false
+    /// The play called, if any ("backhand", "turn two")
+    var playType: PlayType? = nil
 }
 
 enum VoiceCommandParser {
@@ -44,12 +46,14 @@ enum VoiceCommandParser {
             if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
             return nil
         }
-        var turnTwo = false
-        for phrase in turnTwoPhrases {
-            if let i = index(of: phrase, in: words) {
-                turnTwo = true
-                words.removeSubrange(i..<(i + phrase.count))
-                break
+        var playType: PlayType?
+        search: for (type, phrases) in playPhrases {
+            for phrase in phrases {
+                if let i = index(of: phrase, in: words) {
+                    playType = type
+                    words.removeSubrange(i..<(i + phrase.count))
+                    break search
+                }
             }
         }
         var action: VoiceCommand.Action?
@@ -58,22 +62,20 @@ enum VoiceCommandParser {
             words.remove(at: i)
         }
         if words.isEmpty {
-            guard turnTwo || action != nil else { return nil }
-            return VoiceCommand(fielder: nil, action: action, turnTwo: turnTwo)
+            guard playType != nil || action != nil else { return nil }
+            return VoiceCommand(fielder: nil, action: action, playType: playType)
         }
         // Every other word has to be the fielder, so talk like "nice play short" changes nothing
-        guard var fielder = fielder(exactly: words, roster: roster) else { return nil }
-        if turnTwo {
-            // Only where a double play can start: 3, 4, 5 or 6
-            guard let doublePlay = fielder.turningTwo else { return nil }
-            fielder = doublePlay
-        }
-        return VoiceCommand(fielder: fielder, action: action, turnTwo: turnTwo)
+        guard let fielder = fielder(exactly: words, roster: roster) else { return nil }
+        // A double play only starts at 3, 4, 5 or 6
+        if let playType, !playType.allowed(for: fielder.position) { return nil }
+        return VoiceCommand(fielder: fielder, action: action, playType: playType)
     }
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "undo", "turn two", "roll it", "let's get two", "Ghost Runner pause", "Ghost Runner resume"]
+        ["safe", "undo", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
+         "make it a backhand", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
             + roster.map(\.name)
@@ -94,13 +96,21 @@ enum VoiceCommandParser {
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
 
-    /// "Turn two" and how it may come back; "roll it" and "let's get two" mean the same.
+    /// How each play can be called (and how it may come back from the recognizer).
     /// Longer phrases first, so "let's get two" isn't read as "get two" plus a stray word.
-    private static let turnTwoPhrases: [[String]] = [
-        ["lets", "get", "two"], ["lets", "get", "2"], ["lets", "get", "to"], ["let", "us", "get", "two"],
-        ["turn", "two"], ["turn", "2"], ["turn", "to"], ["turn", "too"], ["turn", "it"],
-        ["get", "two"], ["get", "2"], ["get", "to"],
-        ["roll", "it"], ["role", "it"], ["rollit"],
+    private static let playPhrases: [(PlayType, [[String]])] = [
+        (.doublePlay, [
+            ["lets", "get", "two"], ["lets", "get", "2"], ["lets", "get", "to"], ["let", "us", "get", "two"],
+            ["double", "play"], ["turn", "two"], ["turn", "2"], ["turn", "to"], ["turn", "too"], ["turn", "it"],
+            ["get", "two"], ["get", "2"], ["get", "to"], ["roll", "it"], ["role", "it"], ["rollit"],
+        ]),
+        (.backhand, [
+            ["make", "it", "a", "backhand"], ["make", "it", "a", "back", "hand"], ["make", "it", "backhand"],
+            ["backhand"], ["back", "hand"], ["backhanded"], ["backhands"],
+        ]),
+        (.onTheRun, [
+            ["on", "the", "run"], ["on", "a", "run"], ["on", "the", "rum"], ["on", "the", "move"],
+        ]),
     ]
 
     private static let pauseWords: Set = ["pause", "paws", "pas", "stop"]
