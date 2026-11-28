@@ -842,7 +842,7 @@ struct DayReportTests {
                     rep(.second, .backhand, .out), rep(.third, .onTheRun, .out),
                     rep(.shortstop, .doublePlay, .out), rep(.third, .doublePlay, .safe), rep(.shortstop, .doublePlay, .out)]
         let rows = RepBreakdown.byPlayType(reps)
-        #expect(rows.map(\.title) == ["Standard", "On the run", "Backhand", "Double play", "5-4-3", "6-4-3"])
+        #expect(rows.map(\.title) == ["Straight up", "On the run", "Backhand", "Double play", "5-4-3", "6-4-3"])
         #expect(rows.map(\.isDetail) == [false, false, false, false, true, true])
         #expect(rows[2].tally.fieldingText == ".500")
         #expect(rows[3].tally.reps == 3)
@@ -883,6 +883,12 @@ struct VoicePlayAndPauseTests {
         #expect(parse("6 backhand") == call(.shortstop, .backhand))
         #expect(parse("backhand, short") == call(.shortstop, .backhand))
         #expect(parse("make it a backhand 4") == call(.second, .backhand))
+    }
+
+    @Test func straightUp() {
+        #expect(parse("straight up") == call(nil, .standard))
+        #expect(parse("6 straight up") == call(.shortstop, .standard))
+        #expect(PlayType.standard.title == "Straight up")
     }
 
     @Test func onTheRun() {

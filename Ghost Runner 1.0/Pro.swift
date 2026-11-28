@@ -105,7 +105,7 @@ enum PlayType: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .standard: "Standard"
+        case .standard: "Straight up"
         case .onTheRun: "On the run"
         case .backhand: "Backhand"
         case .doublePlay: "Double play"

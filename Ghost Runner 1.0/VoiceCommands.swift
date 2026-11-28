@@ -5,7 +5,7 @@ import Foundation
 // Who's fielding: a scorebook number ("6"), a position word ("short") or a player's name ("Jake").
 // It sticks until another one is said. The only result to call is "safe": a rep with no call is an
 // out. "Undo" takes back the last rep. "Ghost Runner pause" / "Ghost Runner resume".
-// In Home to 1st the coach can also call the play: "on the run", "backhand" ("make it a backhand"), or a
+// In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a backhand"), or a
 // double play ("turn two", "roll it", "let's get two", "double play"); where it's fielded sets the
 // route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks like the fielder.
 // A call is only those words; anything with other words in it is talk and is ignored.
@@ -75,7 +75,7 @@ enum VoiceCommandParser {
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
         ["safe", "undo", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
-         "make it a backhand", "Ghost Runner pause", "Ghost Runner resume"]
+         "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
             + roster.map(\.name)
@@ -111,6 +111,7 @@ enum VoiceCommandParser {
         (.onTheRun, [
             ["on", "the", "run"], ["on", "a", "run"], ["on", "the", "rum"], ["on", "the", "move"],
         ]),
+        (.standard, [["straight", "up"]]),
     ]
 
     private static let pauseWords: Set = ["pause", "paws", "pas", "stop"]
