@@ -179,6 +179,7 @@ struct DayReportView: View {
     enum Breakdown: String, CaseIterable, Identifiable {
         case position = "By position"
         case playType = "By play type"
+        case drill = "By drill"
         var id: String { rawValue }
     }
 
@@ -196,6 +197,7 @@ struct DayReportView: View {
         switch breakdown {
         case .position: RepBreakdown.byPosition(reps)
         case .playType: RepBreakdown.byPlayType(reps)
+        case .drill: RepBreakdown.byDrill(reps)
         }
     }
 
@@ -214,6 +216,12 @@ struct DayReportView: View {
                     Text("\(tally.outs) outs in \(tally.reps) reps" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
+                    if let steals = RepBreakdown.caughtStealing(reps) {
+                        Text("Caught stealing \(steals.fieldingText) · \(steals.outs) of \(steals.reps)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.top, 6)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)

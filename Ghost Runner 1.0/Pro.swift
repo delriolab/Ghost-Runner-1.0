@@ -63,7 +63,7 @@ enum Position: String, CaseIterable, Identifiable, Codable {
 }
 
 /// Double plays the coach can call. Where the ball is fielded decides the route:
-/// 5-4-3, 6-4-3, 4-6-3, 3-6-3. The ghost runner is the batter going to first.
+/// 5-4-3, 6-4-3, 4-6-3, 3-6-4. The ghost runner is the batter going to first.
 enum DoublePlay {
     /// "Turn two" then a number within this long is that double play
     static let followUp: TimeInterval = 4
@@ -76,7 +76,7 @@ enum DoublePlay {
         case .third: [.third, .second, .first]
         case .shortstop: [.shortstop, .second, .first]
         case .second: [.second, .shortstop, .first]
-        case .first: [.first, .shortstop, .first]
+        case .first: [.first, .shortstop, .second]
         default: nil
         }
     }
@@ -411,14 +411,36 @@ enum RepBreakdown {
             guard !ofType.isEmpty else { continue }
             rows.append(Row(title: type.title, tally: RepTally(ofType.map(\.outcome))))
             if type == .doublePlay {
+                // Today's routes in their usual order, then any older ones (3-6-3 from earlier builds)
                 let routes = Dictionary(grouping: ofType) { $0.play }
-                for start in DoublePlay.starts {
-                    guard let name = DoublePlay.name(from: start), let these = routes[name] else { continue }
-                    rows.append(Row(title: name, tally: RepTally(these.map(\.outcome)), isDetail: true))
+                let known = DoublePlay.starts.compactMap(DoublePlay.name(from:))
+                let order = known.filter { routes[$0] != nil } + routes.keys.filter { !known.contains($0) && !$0.isEmpty }.sorted()
+                for name in order {
+                    rows.append(Row(title: name, tally: RepTally(routes[name]!.map(\.outcome)), isDetail: true))
                 }
             }
         }
         return rows
+    }
+
+    /// The drill for throwing out a runner stealing second
+    static let stealDrill = "Delivery + Pop (steal 2nd)"
+
+    /// One row per drill, in the drill list's order; stealing reps read as "Caught stealing"
+    static func byDrill(_ reps: [Rep]) -> [Row] {
+        let grouped = Dictionary(grouping: reps) { $0.drill }
+        let known = StandardTimes.baseball.drills
+        let order = known.filter { grouped[$0] != nil } + grouped.keys.filter { !known.contains($0) }.sorted()
+        return order.map { drill in
+            Row(title: drill == stealDrill ? "Caught stealing (Delivery + Pop)" : drill,
+                tally: RepTally(grouped[drill]!.map(\.outcome)))
+        }
+    }
+
+    /// Throwing out the ghost runner stealing second; nil when there were no stealing reps
+    static func caughtStealing(_ reps: [Rep]) -> RepTally? {
+        let steals = reps.filter { $0.drill == stealDrill }
+        return steals.isEmpty ? nil : RepTally(steals.map(\.outcome))
     }
 }
 

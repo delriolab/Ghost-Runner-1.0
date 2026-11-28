@@ -102,7 +102,13 @@ struct ContentView: View {
         }
         .onChange(of: proEnabled) { clearRep() }
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
-        .onChange(of: baseballDrill) { resetTagUp() }
+        .onChange(of: baseballDrill) { _, drill in
+            resetTagUp()
+            // Stealing: the catcher makes the throw, so that's who's fielding until another is called
+            if proEnabled, drill == RepBreakdown.stealDrill {
+                setCall(fielder: .position(.catcher), playType: currentPlayType)
+            }
+        }
         .onChange(of: softballDrill) { resetTagUp() }
         .onAppear {
             voice.onCommand = handleVoice

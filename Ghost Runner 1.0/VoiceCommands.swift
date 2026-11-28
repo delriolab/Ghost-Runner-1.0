@@ -33,8 +33,8 @@ struct VoiceCommand: Equatable {
 }
 
 enum VoiceCommandParser {
-    /// "Let's get two short stop safe"; anything longer is conversation
-    static let maxWords = 6
+    /// "Okay let's make it a backhand short"; anything longer is conversation
+    static let maxWords = 8
 
     struct RosterName: Equatable {
         let id: UUID
@@ -53,6 +53,11 @@ enum VoiceCommandParser {
             if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
             return nil
         }
+        // Lead-ins coaches say before a call: "okay, let's make it a backhand"
+        while let first = words.first, leadIns.contains(first) { words.removeFirst() }
+        if words.starts(with: ["make", "it", "a"]) { words.removeFirst(3) }
+        else if words.starts(with: ["make", "it"]) { words.removeFirst(2) }
+        guard !words.isEmpty else { return nil }
         // Drill names first: "home to second" isn't the second baseman
         if words.first == "drill" { words.removeFirst() }
         var drill: String?
@@ -98,7 +103,8 @@ enum VoiceCommandParser {
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
+        ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "coming down",
+         "stealing second", "get em at home", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
@@ -120,6 +126,9 @@ enum VoiceCommandParser {
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
 
+    /// Words a coach may say before the call itself ("okay, let's…"), skipped at the start only
+    private static let leadIns: Set = ["okay", "ok", "alright", "allright", "now", "lets", "let", "us", "and", "so"]
+
     /// Drill names as they're said, keyed by their name in the drill list. "To" may come back as "2".
     private static let drillPhrases: [(String, [[String]])] = {
         func toVariants(_ a: String, _ b: String) -> [[String]] {
@@ -130,10 +139,16 @@ enum VoiceCommandParser {
             ("Home to 2nd", toVariants("home", "second")),
             ("Home to 3rd", toVariants("home", "third")),
             ("2nd to Home", toVariants("second", "home")),
-            ("3rd to Home", toVariants("third", "home")),
+            ("3rd to Home", toVariants("third", "home") + [
+                ["get", "em", "at", "home"], ["get", "him", "at", "home"], ["get", "them", "at", "home"],
+                ["get", "um", "at", "home"], ["getem", "at", "home"], ["gettem", "at", "home"],
+            ]),
             ("Tag up", [["tag", "up"], ["tagup"], ["tag", "ups"], ["tag", "it", "up"]]),
-            ("Delivery + Pop (steal 2nd)", [["delivery", "and", "pop"], ["delivery", "plus", "pop"],
-                                            ["delivery", "pop"], ["delivery", "in", "pop"], ["steal", "second"]]),
+            ("Delivery + Pop (steal 2nd)", [
+                ["delivery", "and", "pop"], ["delivery", "plus", "pop"], ["delivery", "pop"], ["delivery", "in", "pop"],
+                ["pop", "and", "delivery"], ["pop", "plus", "delivery"], ["pop", "delivery"],
+                ["steal", "second"], ["stealing", "second"], ["coming", "down"],
+            ]),
         ]
     }()
 

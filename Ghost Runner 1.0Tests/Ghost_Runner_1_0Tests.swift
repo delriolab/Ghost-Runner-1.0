@@ -760,7 +760,7 @@ struct DoublePlayTests {
         #expect(DoublePlay.name(from: .third) == "5-4-3")
         #expect(DoublePlay.name(from: .shortstop) == "6-4-3")
         #expect(DoublePlay.name(from: .second) == "4-6-3")
-        #expect(DoublePlay.name(from: .first) == "3-6-3")
+        #expect(DoublePlay.name(from: .first) == "3-6-4")
         #expect(DoublePlay.name(from: .center) == nil)
         #expect(DoublePlay.name(from: .pitcher) == nil)
         #expect(DoublePlay.spoken(from: .shortstop) == "six four three")
@@ -1013,5 +1013,66 @@ struct ErrorAndDrillVoiceTests {
         #expect(ContentView.spokenDrill("Home to 1st") == "Home to first")
         #expect(ContentView.spokenDrill("Delivery + Pop (steal 2nd)") == "Delivery and Pop")
         #expect(ContentView.spokenDrill("2nd to Home") == "second to Home")
+    }
+}
+
+struct MoreNaturalCallTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+
+    @Test func leadInsBeforeACall() {
+        #expect(parse("Let's make it a backhand") == VoiceCommand(fielder: nil, action: nil, playType: .backhand))
+        #expect(parse("let's make it a backhand, 6") ==
+                VoiceCommand(fielder: .position(.shortstop), action: nil, playType: .backhand))
+        #expect(parse("okay, on the run") == VoiceCommand(fielder: nil, action: nil, playType: .onTheRun))
+        #expect(parse("make it a double play") == VoiceCommand(fielder: nil, action: nil, playType: .doublePlay))
+        #expect(parse("now 5") == VoiceCommand(fielder: .position(.third), action: nil))
+        #expect(parse("let's get two") == VoiceCommand(fielder: nil, action: nil, playType: .doublePlay))
+        #expect(parse("all right let's do it again") == nil)          // still just talk
+        #expect(parse("let's go") == nil)
+    }
+
+    @Test func stealingDrillNames() {
+        for said in ["coming down", "Stealing second", "steal second", "pop and delivery", "delivery plus pop"] {
+            #expect(parse(said)?.drill == "Delivery + Pop (steal 2nd)", "\(said)")
+        }
+    }
+
+    @Test func getEmAtHome() {
+        for said in ["get em at home", "Get 'em at home", "get him at home", "let's get 'em at home"] {
+            #expect(parse(said)?.drill == "3rd to Home", "\(said)")
+        }
+    }
+
+    @Test func turnTwoFromFirstIsThreeSixFour() {
+        #expect(parse("turn two 3")?.fielder == .position(.first))
+        #expect(DoublePlay.spoken(from: .first) == "three six four")
+    }
+}
+
+struct StealingReportTests {
+    private func rep(_ drill: String, _ outcome: RepOutcome, play: String = "") -> Rep {
+        let r = Rep(PendingRep(fielder: .position(.catcher), players: [], sport: .baseball, category: "13U (54/80)",
+                               drill: drill, intensity: .routine, runnerTime: 3.2, usedCustomTime: false), outcome: outcome)
+        if !play.isEmpty { r.play = play; r.playTypeRaw = PlayType.doublePlay.rawValue }
+        return r
+    }
+
+    @Test func caughtStealing() {
+        let reps = [rep("Delivery + Pop (steal 2nd)", .out), rep("Delivery + Pop (steal 2nd)", .safe),
+                    rep("Delivery + Pop (steal 2nd)", .out), rep("Home to 1st", .safe)]
+        let steals = RepBreakdown.caughtStealing(reps)
+        #expect(steals?.reps == 3)
+        #expect(steals?.fieldingText == ".667")
+        #expect(RepBreakdown.caughtStealing([rep("Home to 1st", .out)]) == nil)
+    }
+
+    @Test func byDrillInDrillListOrder() {
+        let reps = [rep("Delivery + Pop (steal 2nd)", .out), rep("Tag up", .safe), rep("Home to 1st", .out)]
+        #expect(RepBreakdown.byDrill(reps).map(\.title) == ["Home to 1st", "Tag up", "Caught stealing (Delivery + Pop)"])
+    }
+
+    @Test func olderThreeSixThreeRepsStillShow() {
+        let reps = [rep("Home to 1st", .out, play: "3-6-3"), rep("Home to 1st", .out, play: "6-4-3")]
+        #expect(RepBreakdown.byPlayType(reps).map(\.title) == ["Double play", "6-4-3", "3-6-3"])
     }
 }
