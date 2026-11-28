@@ -119,18 +119,22 @@ enum PlayType: String, CaseIterable, Identifiable {
     }
 }
 
-/// How the rep ended. Old test builds also logged errors; those count as safe.
+/// How the rep ended. An error isn't an out, so it counts against fielding % like a safe, but it's
+/// kept apart so the report can show errors. (Glove and throwing errors are from older test builds.)
 enum RepOutcome: String, CaseIterable, Codable {
-    case out, safe, gloveError, throwingError
+    case out, safe, error, gloveError, throwingError
 
     var title: String {
         switch self {
         case .out: "Out"
         case .safe: "Safe"
+        case .error: "Error"
         case .gloveError: "Glove error"
         case .throwingError: "Throwing error"
         }
     }
+
+    var isError: Bool { self == .error || self == .gloveError || self == .throwingError }
 
     var isOut: Bool { self == .out }
 }
@@ -223,6 +227,22 @@ final class Rep {
 }
 
 // MARK: - Who's fielding
+
+/// How a call changes who's fielding and the play; both stick until changed. A new fielder keeps the
+/// play ("make it a backhand" at third, then "6": still a backhand). A play called without a fielder
+/// that can't be made there ("turn two" with 8 up) waits for a number; a carried play that can't be made
+/// at the new spot (a double play moving to the outfield) goes back to straight up.
+enum CallChange {
+    static func apply(fielder named: Fielder?, playType called: PlayType?,
+                      to current: (fielder: Fielder, playType: PlayType)) -> (fielder: Fielder, playType: PlayType) {
+        let fielder = named ?? current.fielder
+        var type = called ?? current.playType
+        if !type.allowed(for: fielder.position) {
+            type = named == nil ? current.playType : .standard
+        }
+        return (fielder, type)
+    }
+}
 
 /// The coach's pick of who is up: the whole team, a position, or a player. Saved as a string.
 enum Fielder: Equatable {
@@ -327,6 +347,8 @@ struct RepTally: Equatable {
     var reps = 0
     var outs = 0
     var safe = 0
+    /// Errors of any kind (also counted in neither outs nor safe)
+    var errors = 0
     var gloveErrors = 0
     var throwingErrors = 0
 
@@ -339,8 +361,9 @@ struct RepTally: Equatable {
         switch outcome {
         case .out: outs += 1
         case .safe: safe += 1
-        case .gloveError: gloveErrors += 1
-        case .throwingError: throwingErrors += 1
+        case .error: errors += 1
+        case .gloveError: gloveErrors += 1; errors += 1
+        case .throwingError: throwingErrors += 1; errors += 1
         }
     }
 

@@ -932,3 +932,86 @@ struct VoicePlayAndPauseTests {
         #expect(parse("ghost runner") == nil)
     }
 }
+
+struct CallChangeTests {
+    private let ss = Fielder.position(.shortstop)
+    private let third = Fielder.position(.third)
+    private let center = Fielder.position(.center)
+
+    @Test func thePlayCarriesToTheNewFielder() {
+        // "make it a backhand" at third, then "6": still a backhand
+        let r = CallChange.apply(fielder: ss, playType: nil, to: (third, .backhand))
+        #expect(r.fielder == ss)
+        #expect(r.playType == .backhand)
+        #expect(CallChange.apply(fielder: third, playType: nil, to: (ss, .onTheRun)).playType == .onTheRun)
+        #expect(CallChange.apply(fielder: third, playType: nil, to: (ss, .doublePlay)).playType == .doublePlay)
+    }
+
+    @Test func aNewPlayKeepsTheFielder() {
+        let r = CallChange.apply(fielder: nil, playType: .onTheRun, to: (ss, .backhand))
+        #expect(r == (ss, .onTheRun))
+        #expect(CallChange.apply(fielder: nil, playType: .standard, to: (ss, .backhand)).playType == .standard)
+    }
+
+    @Test func aDoublePlayDoesntFollowToTheOutfield() {
+        #expect(CallChange.apply(fielder: center, playType: nil, to: (ss, .doublePlay)) == (center, .standard))
+    }
+
+    @Test func turnTwoWithAnOutfielderUpWaits() {
+        #expect(CallChange.apply(fielder: nil, playType: .doublePlay, to: (center, .backhand)) == (center, .backhand))
+    }
+}
+
+struct ErrorAndDrillVoiceTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+
+    @Test func error() {
+        #expect(parse("error") == VoiceCommand(fielder: nil, action: .error))
+        #expect(parse("Error!") == VoiceCommand(fielder: nil, action: .error))
+        #expect(parse("6 error") == VoiceCommand(fielder: .position(.shortstop), action: .error))
+        #expect(parse("throwing error") == VoiceCommand(fielder: nil, action: .error))
+        #expect(parse("glove error short") == VoiceCommand(fielder: .position(.shortstop), action: .error))
+        #expect(parse("that's an error on you") == nil)
+    }
+
+    @Test func errorsCountAgainstFieldingButAreKept() {
+        let tally = RepTally([.out, .out, .out, .error, .safe])
+        #expect(tally.fieldingText == ".600")
+        #expect(tally.errors == 1)
+        #expect(RepTally([.gloveError, .throwingError]).errors == 2)     // older test builds
+        #expect(RepOutcome.error.isError)
+        #expect(!RepOutcome.safe.isError)
+    }
+
+    @Test func drillsByName() {
+        let expected: [(String, String)] = [
+            ("home to first", "Home to 1st"), ("Home to 1st", "Home to 1st"), ("home 2 first", "Home to 1st"),
+            ("home to second", "Home to 2nd"), ("home to third", "Home to 3rd"),
+            ("second to home", "2nd to Home"), ("3rd to home", "3rd to Home"),
+            ("tag up", "Tag up"), ("Tag-up", "Tag up"),
+            ("delivery and pop", "Delivery + Pop (steal 2nd)"), ("delivery plus pop", "Delivery + Pop (steal 2nd)"),
+            ("steal second", "Delivery + Pop (steal 2nd)"), ("drill tag up", "Tag up"),
+        ]
+        for (said, drill) in expected {
+            #expect(parse(said) == VoiceCommand(fielder: nil, action: nil, drill: drill), "\(said)")
+        }
+    }
+
+    @Test func drillWithAFielderOrPlay() {
+        #expect(parse("tag up 8") == VoiceCommand(fielder: .position(.center), action: nil, drill: "Tag up"))
+        #expect(parse("home to first backhand") ==
+                VoiceCommand(fielder: nil, action: nil, playType: .backhand, drill: "Home to 1st"))
+        #expect(parse("home to second") != VoiceCommand(fielder: .position(.second), action: nil))
+    }
+
+    @Test func drillTalkIsIgnored() {
+        #expect(parse("let's do tag up next") == nil)
+        #expect(parse("run home to first") == nil)
+    }
+
+    @Test func spokenDrillNames() {
+        #expect(ContentView.spokenDrill("Home to 1st") == "Home to first")
+        #expect(ContentView.spokenDrill("Delivery + Pop (steal 2nd)") == "Delivery and Pop")
+        #expect(ContentView.spokenDrill("2nd to Home") == "second to Home")
+    }
+}

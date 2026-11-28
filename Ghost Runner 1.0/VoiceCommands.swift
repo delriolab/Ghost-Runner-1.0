@@ -3,18 +3,21 @@ import Foundation
 // MARK: - What the coach says
 //
 // Who's fielding: a scorebook number ("6"), a position word ("short") or a player's name ("Jake").
-// It sticks until another one is said. The only result to call is "safe": a rep with no call is an
-// out ("out" also works, for coaches who say it). "Undo" takes back the last rep. "Ghost Runner pause" / "Ghost Runner resume".
-// In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a backhand"), or a
-// double play ("turn two", "roll it", "let's get two", "double play"); where it's fielded sets the
-// route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks like the fielder.
-// A call is only those words; anything with other words in it is talk and is ignored.
+// It sticks until another one is said. The only result to call is "safe" (or "error"): a rep with no
+// call is an out ("out" also works, for coaches who say it). "Undo" takes back the last rep.
+// "Ghost Runner pause" / "Ghost Runner resume". A drill name ("tag up", "home to first") switches drills.
+// In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a
+// backhand"), or a double play ("turn two", "roll it", "let's get two", "double play"); where it's
+// fielded sets the route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks, even when
+// the fielder changes. A call is only those words; anything with other words in it is talk and is ignored.
 
 struct VoiceCommand: Equatable {
     enum Action: Equatable {
         case safe
         /// Optional: a rep with no call is an out anyway; this logs it right away
         case out
+        /// Not an out, like safe, but counted as an error
+        case error
         case undo
         case pause
         case resume
@@ -25,6 +28,8 @@ struct VoiceCommand: Equatable {
     let action: Action?
     /// The play called, if any ("backhand", "turn two")
     var playType: PlayType? = nil
+    /// A drill to switch to, by its name in the drill list ("Tag up")
+    var drill: String? = nil
 }
 
 enum VoiceCommandParser {
@@ -48,6 +53,18 @@ enum VoiceCommandParser {
             if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
             return nil
         }
+        // Drill names first: "home to second" isn't the second baseman
+        if words.first == "drill" { words.removeFirst() }
+        var drill: String?
+        drillSearch: for (name, phrases) in drillPhrases {
+            for phrase in phrases {
+                if let i = index(of: phrase, in: words) {
+                    drill = name
+                    words.removeSubrange(i..<(i + phrase.count))
+                    break drillSearch
+                }
+            }
+        }
         var playType: PlayType?
         search: for (type, phrases) in playPhrases {
             for phrase in phrases {
@@ -58,26 +75,30 @@ enum VoiceCommandParser {
                 }
             }
         }
-        // "Safe" or "out", whichever is said last ("out, no, safe" never fits a call anyway)
+        // "Safe", "out" or "error", whichever is said last
         var action: VoiceCommand.Action?
-        if let i = words.lastIndex(where: { $0 == "safe" || $0 == "out" }) {
-            action = words[i] == "safe" ? .safe : .out
+        if let i = words.lastIndex(where: { ["safe", "out", "error", "errors"].contains($0) }) {
+            action = switch words[i] { case "safe": .safe; case "out": .out; default: .error }
             words.remove(at: i)
+            // "Glove error", "throwing error": still just an error
+            if action == .error, i > 0, ["glove", "throwing", "throw", "fielding"].contains(words[i - 1]) {
+                words.remove(at: i - 1)
+            }
         }
         if words.isEmpty {
-            guard playType != nil || action != nil else { return nil }
-            return VoiceCommand(fielder: nil, action: action, playType: playType)
+            guard drill != nil || playType != nil || action != nil else { return nil }
+            return VoiceCommand(fielder: nil, action: action, playType: playType, drill: drill)
         }
         // Every other word has to be the fielder, so talk like "nice play short" changes nothing
         guard let fielder = fielder(exactly: words, roster: roster) else { return nil }
         // A double play only starts at 3, 4, 5 or 6
         if let playType, !playType.allowed(for: fielder.position) { return nil }
-        return VoiceCommand(fielder: fielder, action: action, playType: playType)
+        return VoiceCommand(fielder: fielder, action: action, playType: playType, drill: drill)
     }
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "out", "undo", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
+        ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
@@ -98,6 +119,23 @@ enum VoiceCommandParser {
                       "shortstop": "short stop", "ghostrunner": "ghost runner", "ghostrunners": "ghost runner"]
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
+
+    /// Drill names as they're said, keyed by their name in the drill list. "To" may come back as "2".
+    private static let drillPhrases: [(String, [[String]])] = {
+        func toVariants(_ a: String, _ b: String) -> [[String]] {
+            ["to", "2", "too"].map { [a, $0, b] }
+        }
+        return [
+            ("Home to 1st", toVariants("home", "first")),
+            ("Home to 2nd", toVariants("home", "second")),
+            ("Home to 3rd", toVariants("home", "third")),
+            ("2nd to Home", toVariants("second", "home")),
+            ("3rd to Home", toVariants("third", "home")),
+            ("Tag up", [["tag", "up"], ["tagup"], ["tag", "ups"], ["tag", "it", "up"]]),
+            ("Delivery + Pop (steal 2nd)", [["delivery", "and", "pop"], ["delivery", "plus", "pop"],
+                                            ["delivery", "pop"], ["delivery", "in", "pop"], ["steal", "second"]]),
+        ]
+    }()
 
     /// How each play can be called (and how it may come back from the recognizer).
     /// Longer phrases first, so "let's get two" isn't read as "get two" plus a stray word.

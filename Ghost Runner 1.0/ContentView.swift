@@ -422,6 +422,12 @@ struct ContentView: View {
         guard !paused else { return }
 
         var said: [String] = []
+        // A drill name switches drills first, so a play called with it ("home to first, backhand") counts
+        if let drill = command.drill, let sport = path.last, drill != self.drill(for: sport),
+           StandardTimes.table(for: sport).drills.contains(drill) {
+            drillBinding(for: sport).wrappedValue = drill
+            said.append(Self.spokenDrill(drill))
+        }
         let current = Fielder(rawValue: fielderRaw)
         var playType = playTypesApply ? command.playType : nil
         // "Turn two" alone, then a number: that number's double play
@@ -432,14 +438,10 @@ struct ContentView: View {
         turnTwoAt = command.fielder == nil && playType == .doublePlay ? Date() : nil
 
         if command.fielder != nil || playType != nil {
-            let fielder = command.fielder ?? current
-            // A new fielder alone goes back to a standard play; a play alone keeps the fielder
-            var type = playType ?? (command.fielder != nil ? .standard : currentPlayType)
-            if !type.allowed(for: fielder.position) {
-                // "Turn two" with an outfielder up waits for the number that says where it starts
-                type = command.fielder == nil ? currentPlayType : .standard
-                if command.fielder == nil { said.append("Turn two") }
-            }
+            let (fielder, type) = CallChange.apply(fielder: command.fielder, playType: playType,
+                                                   to: (current, currentPlayType))
+            // "Turn two" with an outfielder up waits for the number that says where it starts
+            if let playType, type != playType { said.append("Turn two") }
             if fielder != current || type != currentPlayType {
                 setCall(fielder: fielder, playType: type)
                 said.append(spokenCall(fielder, type))
@@ -450,6 +452,8 @@ struct ContentView: View {
             if logCall(.safe) { said.append("Safe") }
         case .out:
             if logCall(.out) { said.append("Out") }
+        case .error:
+            if logCall(.error) { said.append("Error") }
         case .undo:
             if lastLogged != nil {
                 undoLastRep()
@@ -470,6 +474,15 @@ struct ContentView: View {
     /// Picked from the Play list
     private func pickPlayType(_ raw: String) {
         setCall(fielder: Fielder(rawValue: fielderRaw), playType: PlayType(rawValue: raw) ?? .standard)
+    }
+
+    /// "Home to first", "Delivery and pop"
+    static func spokenDrill(_ drill: String) -> String {
+        drill.replacingOccurrences(of: " (steal 2nd)", with: "")
+            .replacingOccurrences(of: "+", with: "and")
+            .replacingOccurrences(of: "1st", with: "first")
+            .replacingOccurrences(of: "2nd", with: "second")
+            .replacingOccurrences(of: "3rd", with: "third")
     }
 
     /// "Shortstop", "Shortstop, backhand", "six four three, double play"

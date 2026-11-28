@@ -228,7 +228,7 @@ struct DayReportView: View {
                         .font(.system(size: 64, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(tally.outs) outs in \(tally.reps) reps")
+                    Text("\(tally.outs) outs in \(tally.reps) reps" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                 }
@@ -283,7 +283,7 @@ private struct BreakdownRow: View {
                 .foregroundStyle(row.isDetail ? Theme.label : Theme.text)
                 .padding(.leading, row.isDetail ? 16 : 0)
             Spacer()
-            Text("\(row.tally.outs) of \(row.tally.reps)")
+            Text("\(row.tally.outs) of \(row.tally.reps)" + (row.tally.errors > 0 ? " · \(row.tally.errors) E" : ""))
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(Theme.label)
@@ -326,7 +326,8 @@ private struct RepRow: View {
     private var color: Color {
         switch rep.outcome {
         case .out: Theme.ready
-        case .safe, .gloveError, .throwingError: Theme.alert
+        case .safe: Theme.alert
+        case .error, .gloveError, .throwingError: Theme.connecting
         }
     }
 }
