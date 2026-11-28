@@ -12,20 +12,20 @@ enum ProAccess {
     static let enabledKey = "proEnabled"
 }
 
-/// When a rep is decided. Only "safe" is called; a rep with no call is an out.
+/// When a rep is decided. Only "safe" needs calling; a rep with no call is an out ("out" also works).
 enum RepCall {
     /// A rep with no "safe" becomes an out this long after the buzzer (or at the next bat strike)
     static let callAfterBuzzer: TimeInterval = 8
-    /// A late "safe" still fixes a rep just logged as an out, until the next bat strike
-    static let lateSafe: TimeInterval = 15
+    /// A late "safe" or "out" still fixes the rep just logged, until the next bat strike
+    static let lateCall: TimeInterval = 15
 
     /// When an uncalled rep is logged as an out
     static func outDeadline(start: Date, runnerTime: Double) -> Date {
         start.addingTimeInterval(runnerTime + callAfterBuzzer)
     }
 
-    static func canChangeToSafe(loggedAt: Date, now: Date) -> Bool {
-        now.timeIntervalSince(loggedAt) <= lateSafe
+    static func canChange(loggedAt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(loggedAt) <= lateCall
     }
 }
 

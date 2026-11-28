@@ -38,8 +38,8 @@ struct ContentView: View {
     @AppStorage("proPlayType") private var playTypeRaw = PlayType.standard.rawValue
     @State private var pendingRep: PendingRep?
     @State private var lastLogged: Rep?
-    /// When lastLogged was logged as an out with no call, so a late "safe" can still fix it
-    @State private var lastOutAt: Date?
+    /// When lastLogged was logged, so a late "safe" (or "out") can still fix it before the next rep
+    @State private var lastLoggedAt: Date?
     /// Logs the open rep as an out if nothing is called in time
     @State private var outTimer: Task<Void, Never>?
     /// Counts reps, so the out timer only logs the rep it was started for
@@ -323,7 +323,7 @@ struct ContentView: View {
         repSerial += 1
         let serial = repSerial
         lastLogged = nil
-        lastOutAt = nil
+        lastLoggedAt = nil
         // Only what's said after the bat strike counts
         voice.newCall()
 
@@ -340,23 +340,22 @@ struct ContentView: View {
         outTimer?.cancel()
         guard let pending = pendingRep else { return }
         lastLogged = ProStore.shared.record(pending, outcome: .out)
-        lastOutAt = Date()
+        lastLoggedAt = Date()
         pendingRep = nil
     }
 
-    /// "Safe": the open rep, or one just logged as an out with no call
+    /// "Safe" or "out": logs the open rep, or fixes the one just logged (until the next rep)
     @discardableResult
-    private func logSafe() -> Bool {
+    private func logCall(_ outcome: RepOutcome) -> Bool {
         if let pending = pendingRep {
             outTimer?.cancel()
-            lastLogged = ProStore.shared.record(pending, outcome: .safe)
-            lastOutAt = nil
+            lastLogged = ProStore.shared.record(pending, outcome: outcome)
+            lastLoggedAt = Date()
             pendingRep = nil
             return true
         }
-        if let rep = lastLogged, let at = lastOutAt, RepCall.canChangeToSafe(loggedAt: at, now: Date()) {
-            ProStore.shared.change(rep, to: .safe)
-            lastOutAt = nil
+        if let rep = lastLogged, let at = lastLoggedAt, RepCall.canChange(loggedAt: at, now: Date()) {
+            if rep.outcome != outcome { ProStore.shared.change(rep, to: outcome) }
             return true
         }
         return false
@@ -386,7 +385,7 @@ struct ContentView: View {
             hasPendingRep: pendingRep != nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
-            onSafe: { logSafe() },
+            onSafe: { logCall(.safe) },
             onUndo: undoLastRep
         )
     }
@@ -394,7 +393,7 @@ struct ContentView: View {
     private func undoLastRep() {
         if let rep = lastLogged { ProStore.shared.delete(rep) }
         lastLogged = nil
-        lastOutAt = nil
+        lastLoggedAt = nil
     }
 
     // MARK: - Pro voice
@@ -448,7 +447,9 @@ struct ContentView: View {
         }
         switch command.action {
         case .safe:
-            if logSafe() { said.append("Safe") }
+            if logCall(.safe) { said.append("Safe") }
+        case .out:
+            if logCall(.out) { said.append("Out") }
         case .undo:
             if lastLogged != nil {
                 undoLastRep()
@@ -488,7 +489,7 @@ struct ContentView: View {
         outTimer?.cancel()
         pendingRep = nil
         lastLogged = nil
-        lastOutAt = nil
+        lastLoggedAt = nil
     }
 
     // MARK: - Countdown

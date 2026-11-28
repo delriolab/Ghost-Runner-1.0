@@ -651,8 +651,8 @@ struct RepCallTests {
 
     @Test func aLateSafeCanStillFixIt() {
         let logged = Date(timeIntervalSinceReferenceDate: 0)
-        #expect(RepCall.canChangeToSafe(loggedAt: logged, now: logged.addingTimeInterval(10)))
-        #expect(!RepCall.canChangeToSafe(loggedAt: logged, now: logged.addingTimeInterval(16)))
+        #expect(RepCall.canChange(loggedAt: logged, now: logged.addingTimeInterval(10)))
+        #expect(!RepCall.canChange(loggedAt: logged, now: logged.addingTimeInterval(16)))
     }
 
     @MainActor
@@ -734,13 +734,20 @@ struct VoiceCommandTests {
         #expect(parse("Jake safe") == VoiceCommand(fielder: .player(jake.id), action: .safe))
     }
 
+    @Test func outIsOptionalButWorks() {
+        #expect(parse("out") == VoiceCommand(fielder: nil, action: .out))
+        #expect(parse("Out!") == VoiceCommand(fielder: nil, action: .out))
+        #expect(parse("6 out") == VoiceCommand(fielder: .position(.shortstop), action: .out))
+        #expect(parse("you're out of position") == nil)          // talk
+        #expect(parse("get him out") == nil)
+    }
+
     @Test func undo() {
         #expect(parse("Undo") == VoiceCommand(fielder: nil, action: .undo))
         #expect(parse("scratch that")?.action == .undo)
     }
 
     @Test func everythingElseIsIgnored() {
-        #expect(parse("out") == nil)                               // outs aren't called
         #expect(parse("nice play") == nil)
         #expect(parse("you're out of position, let's go again") == nil)
         #expect(parse("let's play it safe out there") == nil)      // too long to be a call

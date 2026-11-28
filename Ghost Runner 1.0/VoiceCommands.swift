@@ -4,7 +4,7 @@ import Foundation
 //
 // Who's fielding: a scorebook number ("6"), a position word ("short") or a player's name ("Jake").
 // It sticks until another one is said. The only result to call is "safe": a rep with no call is an
-// out. "Undo" takes back the last rep. "Ghost Runner pause" / "Ghost Runner resume".
+// out ("out" also works, for coaches who say it). "Undo" takes back the last rep. "Ghost Runner pause" / "Ghost Runner resume".
 // In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a backhand"), or a
 // double play ("turn two", "roll it", "let's get two", "double play"); where it's fielded sets the
 // route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks like the fielder.
@@ -13,6 +13,8 @@ import Foundation
 struct VoiceCommand: Equatable {
     enum Action: Equatable {
         case safe
+        /// Optional: a rep with no call is an out anyway; this logs it right away
+        case out
         case undo
         case pause
         case resume
@@ -56,9 +58,10 @@ enum VoiceCommandParser {
                 }
             }
         }
+        // "Safe" or "out", whichever is said last ("out, no, safe" never fits a call anyway)
         var action: VoiceCommand.Action?
-        if let i = words.firstIndex(of: "safe") {
-            action = .safe
+        if let i = words.lastIndex(where: { $0 == "safe" || $0 == "out" }) {
+            action = words[i] == "safe" ? .safe : .out
             words.remove(at: i)
         }
         if words.isEmpty {
@@ -74,7 +77,7 @@ enum VoiceCommandParser {
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "undo", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
+        ["safe", "out", "undo", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
