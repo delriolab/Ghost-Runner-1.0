@@ -577,3 +577,125 @@ final class ProStore {
         }
     }
 }
+
+// MARK: - Progress
+
+/// A team level's progress over time: GROP per practice, change over a date range, and two
+/// practices compared side by side
+enum TeamProgress {
+    enum Range: String, CaseIterable, Identifiable {
+        case days30 = "30 days"
+        case days90 = "90 days"
+        case all = "All"
+
+        var id: String { rawValue }
+
+        var days: Int? {
+            switch self {
+            case .days30: 30
+            case .days90: 90
+            case .all: nil
+            }
+        }
+    }
+
+    struct Point: Identifiable, Equatable {
+        let day: Date
+        let grop: RepTally
+        var id: Date { day }
+        /// 0...1
+        var rate: Double { grop.outRate ?? 0 }
+    }
+
+    /// Reps from the range's start (midnight, `days` days back) through now
+    static func inRange(_ reps: [Rep], _ range: Range, now: Date = Date(), calendar: Calendar = .current) -> [Rep] {
+        guard let days = range.days,
+              let start = calendar.date(byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: now))
+        else { return reps }
+        return reps.filter { $0.date >= start }
+    }
+
+    /// GROP per practice, oldest first; days with no GROP reps (only double plays, steals…) are left out
+    static func trend(_ reps: [Rep], calendar: Calendar = .current) -> [Point] {
+        RepBreakdown.days(reps, calendar: calendar)
+            .filter { $0.grop.reps > 0 }
+            .map { Point(day: $0.day, grop: $0.grop) }
+            .sorted { $0.day < $1.day }
+    }
+
+    struct Change: Equatable {
+        let from: Double
+        let to: Double
+        /// "vs the 30 days before", "since Nov 12"
+        let comparedWith: String
+        var delta: Double { to - from }
+    }
+
+    /// 30 or 90 days: GROP in the range vs the same length of time just before it.
+    /// All: the first practice vs the latest. nil when there's nothing to compare.
+    static func change(_ reps: [Rep], range: Range, now: Date = Date(), calendar: Calendar = .current) -> Change? {
+        if let days = range.days {
+            let current = RepBreakdown.gropTally(inRange(reps, range, now: now, calendar: calendar))
+            guard let end = calendar.date(byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: now)),
+                  let start = calendar.date(byAdding: .day, value: -days, to: end) else { return nil }
+            let before = RepBreakdown.gropTally(reps.filter { $0.date >= start && $0.date < end })
+            guard let to = current.outRate, let from = before.outRate else { return nil }
+            return Change(from: from, to: to, comparedWith: "vs the \(days) days before")
+        }
+        let points = trend(reps, calendar: calendar)
+        guard let first = points.first, let last = points.last, first.day != last.day else { return nil }
+        return Change(from: first.rate, to: last.rate,
+                      comparedWith: "since \(first.day.formatted(.dateTime.month(.abbreviated).day()))")
+    }
+
+    enum Grouping: String, CaseIterable, Identifiable {
+        case position = "By position"
+        case playType = "By play type"
+        var id: String { rawValue }
+    }
+
+    struct Comparison: Identifiable, Equatable {
+        let title: String
+        let before: RepTally?
+        let after: RepTally?
+        var id: String { title }
+
+        var delta: Double? {
+            guard let b = before?.outRate, let a = after?.outRate else { return nil }
+            return a - b
+        }
+    }
+
+    /// Two practices side by side, one row per position (GROP) or play type (out rate)
+    static func compare(before: [Rep], after: [Rep], by grouping: Grouping) -> [Comparison] {
+        let rows: ([Rep]) -> [RepBreakdown.Row] = { reps in
+            switch grouping {
+            case .position: RepBreakdown.byPosition(reps)
+            case .playType: RepBreakdown.byPlayType(reps).filter { !$0.isDetail }
+            }
+        }
+        let b = rows(before), a = rows(after)
+        // Keep the usual order: the later practice's rows, then any only the earlier one had
+        let titles = a.map(\.title) + b.map(\.title).filter { t in !a.contains { $0.title == t } }
+        return titles.map { title in
+            Comparison(title: title, before: b.first { $0.title == title }?.tally,
+                       after: a.first { $0.title == title }?.tally)
+        }
+    }
+
+    /// "+.083", "−.042", "±.000"
+    static func deltaText(_ delta: Double) -> String {
+        let thousandths = Int((abs(delta) * 1000).rounded())
+        let digits = thousandths >= 1000 ? "1.000" : String(format: ".%03d", thousandths)
+        if thousandths == 0 { return "±" + digits }
+        return (delta > 0 ? "+" : "\u{2212}") + digits
+    }
+}
+
+extension RepTally {
+    /// ".750" for a rate 0...1
+    static func rateText(_ rate: Double) -> String {
+        let thousandths = Int((rate * 1000).rounded())
+        return thousandths >= 1000 ? "1.000" : String(format: ".%03d", thousandths)
+    }
+}

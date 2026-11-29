@@ -21,6 +21,12 @@ enum Theme {
     static let connecting = Color(red: 0xFF / 255, green: 0xB3 / 255, blue: 0x40 / 255) // amber
     static let disconnected = alert                                                     // red
 
+    // Charts: a deeper step of the ghost cyan, since #8BE9FF is too light to read as a data mark.
+    // Validated on the card surface (#111A2B): in the mark lightness band with enough chroma, and the
+    // pair reads as one hue in two ordered steps (earlier → later), both >= 3:1 against the card.
+    static let chartSeries = Color(red: 0x1E / 255, green: 0x9B / 255, blue: 0xBD / 255)  // #1E9BBD, the series / later practice
+    static let chartEarlier = Color(red: 0x17 / 255, green: 0x6F / 255, blue: 0x88 / 255) // #176F88, the earlier practice
+
     static let cornerRadius: CGFloat = 16
 }
 

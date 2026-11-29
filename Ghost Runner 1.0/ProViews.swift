@@ -158,6 +158,7 @@ struct LevelHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
     @State private var openDay: DayPick?
+    @State private var showProgress = false
 
     /// A practice day picked to open
     struct DayPick: Identifiable {
@@ -193,6 +194,26 @@ struct LevelHistoryView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .listRowBackground(Theme.card)
+
+                Button { showProgress = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "chart.xyaxis.line")
+                            .foregroundStyle(Theme.accent)
+                        Text("Progress")
+                            .font(.headline)
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Text("Trend · compare practices")
+                            .font(.caption)
+                            .foregroundStyle(Theme.label)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.label)
+                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .listRowBackground(Theme.card)
             }
             Section {
                 ForEach(RepBreakdown.days(reps)) { day in
@@ -213,6 +234,19 @@ struct LevelHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The day report slides up as a sheet instead of a third pushed screen: going two pushes deep
         // froze the app on iPhone (but not in the simulator)
+        .sheet(isPresented: $showProgress) {
+            NavigationStack {
+                TeamProgressView(level: level)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showProgress = false }
+                        }
+                    }
+            }
+            .modelContainer(context.container)
+            .preferredColorScheme(.dark)
+            .tint(Theme.text)
+        }
         .sheet(item: $openDay) { pick in
             NavigationStack {
                 DayReportView(day: pick.day, level: level)

@@ -1219,3 +1219,78 @@ struct VoiceLogTests {
         #expect(log.entries.isEmpty)
     }
 }
+
+struct TeamProgressTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    private func rep(_ daysAgo: Int, _ outcome: RepOutcome, _ position: Position = .shortstop,
+                     type: PlayType = .standard, drill: String = "Home to 1st") -> Rep {
+        Rep(PendingRep(fielder: .position(position), playType: type, players: [], sport: .baseball,
+                       category: "13U (54/80)", drill: drill, intensity: .routine, runnerTime: 4.4,
+                       usedCustomTime: false),
+            outcome: outcome, at: now.addingTimeInterval(Double(-daysAgo * 86_400)))
+    }
+
+    @Test func trendIsOnePointPerPracticeOldestFirst() {
+        let reps = [rep(0, .out), rep(0, .safe), rep(3, .out), rep(3, .out),
+                    rep(5, .out, type: .doublePlay)]                       // only a double play that day
+        let points = TeamProgress.trend(reps, calendar: calendar)
+        #expect(points.map(\.grop.reps) == [2, 2])
+        #expect(points.map(\.rate) == [1.0, 0.5])
+    }
+
+    @Test func rangesCountBackFromToday() {
+        let reps = [rep(0, .out), rep(29, .out), rep(30, .safe), rep(89, .out), rep(120, .safe)]
+        #expect(TeamProgress.inRange(reps, .days30, now: now, calendar: calendar).count == 2)
+        #expect(TeamProgress.inRange(reps, .days90, now: now, calendar: calendar).count == 4)
+        #expect(TeamProgress.inRange(reps, .all, now: now, calendar: calendar).count == 5)
+    }
+
+    @Test func changeAgainstThePeriodBefore() throws {
+        // Last 30 days: 3 of 4; the 30 days before: 1 of 2
+        let reps = [rep(1, .out), rep(2, .out), rep(3, .out), rep(4, .safe), rep(40, .out), rep(45, .safe)]
+        let change = try #require(TeamProgress.change(reps, range: .days30, now: now, calendar: calendar))
+        #expect(change.from == 0.5)
+        #expect(change.to == 0.75)
+        #expect(TeamProgress.deltaText(change.delta) == "+.250")
+        #expect(change.comparedWith == "vs the 30 days before")
+        #expect(TeamProgress.change([rep(1, .out)], range: .days30, now: now, calendar: calendar) == nil)
+    }
+
+    @Test func changeOverAllIsFirstPracticeToLatest() throws {
+        let reps = [rep(60, .safe), rep(60, .out), rep(10, .out), rep(0, .out), rep(0, .out)]
+        let change = try #require(TeamProgress.change(reps, range: .all, now: now, calendar: calendar))
+        #expect(change.from == 0.5)
+        #expect(change.to == 1.0)
+    }
+
+    @Test func comparingTwoPractices() {
+        let before = [rep(7, .out, .shortstop), rep(7, .safe, .shortstop), rep(7, .safe, .second)]
+        let after = [rep(0, .out, .shortstop), rep(0, .out, .shortstop), rep(0, .out, .third)]
+        let rows = TeamProgress.compare(before: before, after: after, by: .position)
+        #expect(rows.map(\.title) == ["5 · 3rd base", "6 · Shortstop", "4 · 2nd base"])
+        let short = rows[1]
+        #expect(short.before?.rateText == ".500")
+        #expect(short.after?.rateText == "1.000")
+        #expect(short.delta == 0.5)
+        #expect(rows[0].before == nil)                                  // third only played in the later practice
+        #expect(rows[2].after == nil)
+    }
+
+    @Test func comparingByPlayType() {
+        let before = [rep(7, .safe, type: .backhand), rep(7, .out, type: .doublePlay)]
+        let after = [rep(0, .out, type: .backhand), rep(0, .out, type: .onTheRun)]
+        let rows = TeamProgress.compare(before: before, after: after, by: .playType)
+        #expect(rows.map(\.title) == ["On the run", "Backhand", "Double play"])
+        #expect(rows[1].delta == 1.0)
+    }
+
+    @Test func deltaText() {
+        #expect(TeamProgress.deltaText(0.0833) == "+.083")
+        #expect(TeamProgress.deltaText(-0.042) == "\u{2212}.042")
+        #expect(TeamProgress.deltaText(0) == "±.000")
+        #expect(RepTally.rateText(1) == "1.000")
+        #expect(RepTally.rateText(0.5) == ".500")
+    }
+}
