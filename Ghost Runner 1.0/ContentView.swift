@@ -360,8 +360,10 @@ struct ContentView: View {
             pendingRep = nil
             return true
         }
-        if let rep = lastLogged, let at = lastLoggedAt, RepCall.canChange(loggedAt: at, now: Date()) {
-            if rep.outcome != outcome { ProStore.shared.change(rep, to: outcome) }
+        // A late call fixes the rep just logged; the same call again changes nothing (and isn't said back)
+        if let rep = lastLogged, let at = lastLoggedAt, RepCall.canChange(loggedAt: at, now: Date()),
+           rep.outcome != outcome {
+            ProStore.shared.change(rep, to: outcome)
             return true
         }
         return false

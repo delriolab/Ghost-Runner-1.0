@@ -39,6 +39,11 @@ final class VoiceListener: ObservableObject {
     private var callID = 0
     private var observers: [NSObjectProtocol] = []
     private let speaker = AVSpeechSynthesizer()
+    private let speakerDone = SpeechDone()
+    /// True while saying a call back (and a moment after), so the mic doesn't hear the phone's own voice
+    private var speaking = false
+    /// Quiet time after speaking before listening again
+    static let afterSpeaking: Duration = .milliseconds(400)
     /// False once stop() is called, so a start waiting on the permission prompt doesn't carry on
     private var wanted = false
     private var startedAt = Date.distantPast
@@ -84,6 +89,7 @@ final class VoiceListener: ObservableObject {
 
     func stop() {
         wanted = false
+        speaking = false
         settle?.cancel()
         task?.cancel()
         task = nil
@@ -122,16 +128,42 @@ final class VoiceListener: ObservableObject {
 
     /// Says the logged call back, e.g. "Jake, out"
     func say(_ text: String) {
+        // Stop listening while talking; whatever is heard now is the phone itself
+        speaking = true
+        settle?.cancel()
+        callID += 1
+        if speaker.delegate == nil {
+            speakerDone.onDone = { [weak self] in
+                Task { @MainActor in self?.finishedSpeaking() }
+            }
+            speaker.delegate = speakerDone
+        }
         speaker.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = 0.55
         speaker.speak(utterance)
+        // In case the finished notice never comes, don't stay deaf
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            self.finishedSpeaking()
+        }
+    }
+
+    private func finishedSpeaking() {
+        guard speaking, !speaker.isSpeaking else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.afterSpeaking)
+            guard self.speaking, !self.speaker.isSpeaking else { return }
+            self.speaking = false
+            // Start fresh, so nothing the phone said is part of the next call
+            self.newCall()
+        }
     }
 
     // MARK: Results
 
     private func handle(text: String, isFinal: Bool, failed: Bool, callID: Int) {
-        guard callID == self.callID, status == .listening else { return }
+        guard callID == self.callID, status == .listening, !speaking else { return }
         if failed {
             // On-device recognition ends after long silence; just listen again
             settle?.cancel()
@@ -187,6 +219,19 @@ final class VoiceListener: ObservableObject {
     }
 
     // MARK: Off the main thread
+
+    /// Tells the listener when the phone has finished saying a call back
+    private final class SpeechDone: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+        var onDone: (@Sendable () -> Void)?
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+            onDone?()
+        }
+
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+            onDone?()
+        }
+    }
 
     /// Hands microphone audio to the current request (called on the audio thread)
     private final class BufferSink: @unchecked Sendable {
