@@ -157,7 +157,13 @@ struct LevelHistoryView: View {
     let level: TeamLevel
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
-    @State private var openDay: Date?
+    @State private var openDay: DayPick?
+
+    /// A practice day picked to open
+    struct DayPick: Identifiable {
+        let day: Date
+        var id: Date { day }
+    }
 
     init(level: TeamLevel) {
         self.level = level
@@ -190,7 +196,7 @@ struct LevelHistoryView: View {
             }
             Section {
                 ForEach(RepBreakdown.days(reps)) { day in
-                    Button { openDay = day.day } label: {
+                    Button { openDay = DayPick(day: day.day) } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
                                    detail: repCount(day.reps), fielding: day.fielding)
                     }
@@ -205,8 +211,20 @@ struct LevelHistoryView: View {
         .background(Theme.background)
         .navigationTitle(level.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $openDay) { day in
-            DayReportView(day: day, level: level).modelContainer(context.container)
+        // The day report slides up as a sheet instead of a third pushed screen: going two pushes deep
+        // froze the app on iPhone (but not in the simulator)
+        .sheet(item: $openDay) { pick in
+            NavigationStack {
+                DayReportView(day: pick.day, level: level)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { openDay = nil }
+                        }
+                    }
+            }
+            .modelContainer(context.container)
+            .preferredColorScheme(.dark)
+            .tint(Theme.text)
         }
     }
 }
