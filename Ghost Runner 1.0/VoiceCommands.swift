@@ -33,8 +33,8 @@ struct VoiceCommand: Equatable {
 }
 
 enum VoiceCommandParser {
-    /// "Okay let's make it a backhand short"; anything longer is conversation
-    static let maxWords = 8
+    /// "Okay, here we go, let's make it a backhand at short"; anything longer is conversation
+    static let maxWords = 12
 
     struct RosterName: Equatable {
         let id: UUID
@@ -45,21 +45,7 @@ enum VoiceCommandParser {
         var words = normalize(text)
         guard !words.isEmpty, words.count <= maxWords else { return nil }
 
-        if words == ["undo"] || words == ["scratch", "that"] {
-            return VoiceCommand(fielder: nil, action: .undo)
-        }
-        if words.count == 3, Array(words[0...1]) == ["ghost", "runner"] {
-            if pauseWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .pause) }
-            if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
-            return nil
-        }
-        // Lead-ins coaches say before a call: "okay, let's make it a backhand"
-        while let first = words.first, leadIns.contains(first) { words.removeFirst() }
-        if words.starts(with: ["make", "it", "a"]) { words.removeFirst(3) }
-        else if words.starts(with: ["make", "it"]) { words.removeFirst(2) }
-        guard !words.isEmpty else { return nil }
-        // Drill names first: "home to second" isn't the second baseman
-        if words.first == "drill" { words.removeFirst() }
+        // Drill names first: "home to second" isn't the second baseman, "get 'em at home" keeps its "at"
         var drill: String?
         drillSearch: for (name, phrases) in drillPhrases {
             for phrase in phrases {
@@ -78,6 +64,21 @@ enum VoiceCommandParser {
                     words.removeSubrange(i..<(i + phrase.count))
                     break search
                 }
+            }
+        }
+        // Filler coaches say around a call: "okay, here we go, straight up third", "backhand at short"
+        for filler in fillers {
+            while let i = index(of: filler, in: words) { words.removeSubrange(i..<(i + filler.count)) }
+        }
+
+        if drill == nil, playType == nil {
+            if words == ["undo"] || words == ["scratch", "that"] {
+                return VoiceCommand(fielder: nil, action: .undo)
+            }
+            if words.count == 3, Array(words[0...1]) == ["ghost", "runner"] {
+                if pauseWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .pause) }
+                if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
+                return nil
             }
         }
         // "Safe", "out" or "error", whichever is said last
@@ -126,9 +127,13 @@ enum VoiceCommandParser {
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
 
-    /// Words a coach may say before the call itself ("okay, let's…"), skipped at the start only
-    private static let leadIns: Set = ["okay", "ok", "alright", "allright", "now", "lets", "let", "us", "and", "so",
-                                       "were", "we"]
+    /// Words a coach may say around a call; skipped wherever they come. Longer phrases first.
+    private static let fillers: [[String]] = [
+        ["here", "we", "go", "again"], ["here", "we", "go"], ["lets", "go"], ["make", "it", "a"], ["make", "it"],
+        ["all", "right"], ["give", "me"], ["this", "time"], ["this", "one"], ["one", "more"],
+        ["okay"], ["ok"], ["alright"], ["allright"], ["now"], ["next"], ["lets"], ["let"], ["us"], ["and"],
+        ["so"], ["at"], ["were"], ["we"], ["again"], ["then"], ["drill"],
+    ]
 
     /// Drill names as they're said, keyed by their name in the drill list. "To" may come back as "2".
     private static let drillPhrases: [(String, [[String]])] = {

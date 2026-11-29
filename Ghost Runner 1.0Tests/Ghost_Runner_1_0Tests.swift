@@ -1079,3 +1079,39 @@ struct StealingReportTests {
         #expect(RepBreakdown.byPlayType(reps).map(\.title) == ["Double play", "6-4-3", "3-6-3"])
     }
 }
+
+struct FillerWordTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+    private func call(_ position: Position?, _ type: PlayType? = nil, _ action: VoiceCommand.Action? = nil) -> VoiceCommand {
+        VoiceCommand(fielder: position.map(Fielder.position), action: action, playType: type)
+    }
+
+    @Test func howSessionsStart() {
+        #expect(parse("Okay, here we go, straight up third") == call(.third, .standard))
+        #expect(parse("okay here we go straight up third base") == call(.third, .standard))
+        #expect(parse("Here we go again, second base") == call(.second))
+        #expect(parse("all right, here we go, short") == call(.shortstop))
+        #expect(parse("let's go, shortstop") == call(.shortstop))
+    }
+
+    @Test func somethingThenThePosition() {
+        #expect(parse("backhand at short") == call(.shortstop, .backhand))
+        #expect(parse("straight up, first") == call(.first, .standard))
+        #expect(parse("on the run at third") == call(.third, .onTheRun))
+        #expect(parse("let's make it a backhand, then second") == call(.second, .backhand))
+        #expect(parse("okay safe") == call(nil, nil, .safe))
+        #expect(parse("okay ghost runner pause")?.action == .pause)
+    }
+
+    @Test func fillerAloneIsNothing() {
+        #expect(parse("here we go") == nil)
+        #expect(parse("okay, let's go again") == nil)
+    }
+
+    @Test func talkWithRealWordsIsStillIgnored() {
+        #expect(parse("nice play at short") == nil)
+        #expect(parse("here we go, stay low on this one") == nil)
+        #expect(parse("make it a good throw") == nil)
+        #expect(parse("you're out of position, let's go again") == nil)
+    }
+}
