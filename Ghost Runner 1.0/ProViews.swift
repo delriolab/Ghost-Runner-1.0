@@ -122,10 +122,11 @@ struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
 
-    private var days: [(day: Date, tally: RepTally)] {
+    /// Each day's fielding % and how many reps were logged in all
+    private var days: [(day: Date, tally: RepTally, reps: Int)] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
-        return grouped.keys.sorted(by: >).map { ($0, RepTally(grouped[$0]!.map(\.outcome))) }
+        return grouped.keys.sorted(by: >).map { ($0, RepBreakdown.fieldingTally(grouped[$0]!), grouped[$0]!.count) }
     }
 
     var body: some View {
@@ -146,7 +147,7 @@ struct RepHistoryView: View {
                             Text(day.day.formatted(.dateTime.weekday(.wide).month().day()))
                                 .font(.headline)
                                 .foregroundStyle(Theme.text)
-                            Text("\(day.tally.reps) reps")
+                            Text("\(day.reps) reps")
                                 .font(.caption)
                                 .foregroundStyle(Theme.label)
                         }
@@ -191,7 +192,7 @@ struct DayReportView: View {
                       sort: \Rep.date, order: .reverse)
     }
 
-    private var tally: RepTally { RepTally(reps.map(\.outcome)) }
+    private var tally: RepTally { RepBreakdown.fieldingTally(reps) }
 
     private var rows: [RepBreakdown.Row] {
         switch breakdown {
@@ -216,11 +217,20 @@ struct DayReportView: View {
                     Text("\(tally.outs) outs in \(tally.reps) reps" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
+                    Text("Home to 1st, not counting double plays")
+                        .font(.caption)
+                        .foregroundStyle(Theme.label)
+                    if let turned = RepBreakdown.doublePlays(reps) {
+                        Text("Double plays \(turned.fieldingText) · \(turned.outs) of \(turned.reps)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.top, 6)
+                    }
                     if let steals = RepBreakdown.caughtStealing(reps) {
                         Text("Caught stealing \(steals.fieldingText) · \(steals.outs) of \(steals.reps)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)
-                            .padding(.top, 6)
+                            .padding(.top, 2)
                     }
                 }
                 .frame(maxWidth: .infinity)

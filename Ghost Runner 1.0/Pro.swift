@@ -383,6 +383,22 @@ struct RepTally: Equatable {
 
 /// A practice day's reps grouped for the report
 enum RepBreakdown {
+    /// Fielding % counts Home to 1st plays that aren't double plays; every other rep (double plays,
+    /// stealing, tag ups, throws home) still shows in its own number but doesn't count against it
+    static func countsForFielding(_ rep: Rep) -> Bool {
+        rep.drill == PlayType.drill && rep.playType != .doublePlay
+    }
+
+    static func fieldingTally(_ reps: [Rep]) -> RepTally {
+        RepTally(reps.filter(countsForFielding).map(\.outcome))
+    }
+
+    /// Double plays turned; nil when there were none
+    static func doublePlays(_ reps: [Rep]) -> RepTally? {
+        let turned = reps.filter { $0.playType == .doublePlay }
+        return turned.isEmpty ? nil : RepTally(turned.map(\.outcome))
+    }
+
     struct Row: Equatable, Identifiable {
         let title: String
         let tally: RepTally
@@ -391,9 +407,9 @@ enum RepBreakdown {
         var id: String { title }
     }
 
-    /// One row per position (in scorebook order), then reps with no position as "Whole team"
+    /// Fielding % per position (in scorebook order), then reps with no position as "Whole team"
     static func byPosition(_ reps: [Rep]) -> [Row] {
-        let grouped = Dictionary(grouping: reps) { $0.position }
+        let grouped = Dictionary(grouping: reps.filter(countsForFielding)) { $0.position }
         var rows = Position.allCases.compactMap { position in
             grouped[position].map { Row(title: position.numberedTitle, tally: RepTally($0.map(\.outcome))) }
         }
@@ -432,7 +448,7 @@ enum RepBreakdown {
         let known = StandardTimes.baseball.drills
         let order = known.filter { grouped[$0] != nil } + grouped.keys.filter { !known.contains($0) }.sorted()
         return order.map { drill in
-            Row(title: drill == stealDrill ? "Caught stealing (Delivery + Pop)" : drill,
+            Row(title: drill == stealDrill ? "Caught stealing" : drill,
                 tally: RepTally(grouped[drill]!.map(\.outcome)))
         }
     }

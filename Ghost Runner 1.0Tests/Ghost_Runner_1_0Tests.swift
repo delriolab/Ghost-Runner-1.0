@@ -1072,7 +1072,7 @@ struct StealingReportTests {
 
     @Test func byDrillInDrillListOrder() {
         let reps = [rep("Delivery + Pop (steal 2nd)", .out), rep("Tag up", .safe), rep("Home to 1st", .out)]
-        #expect(RepBreakdown.byDrill(reps).map(\.title) == ["Home to 1st", "Tag up", "Caught stealing (Delivery + Pop)"])
+        #expect(RepBreakdown.byDrill(reps).map(\.title) == ["Home to 1st", "Tag up", "Caught stealing"])
     }
 
     @Test func olderThreeSixThreeRepsStillShow() {
@@ -1114,5 +1114,39 @@ struct FillerWordTests {
         #expect(parse("here we go, stay low on this one") == nil)
         #expect(parse("make it a good throw") == nil)
         #expect(parse("you're out of position, let's go again") == nil)
+    }
+}
+
+struct FieldingCountsTests {
+    private func rep(_ drill: String, _ type: PlayType, _ outcome: RepOutcome, _ position: Position = .shortstop) -> Rep {
+        Rep(PendingRep(fielder: .position(position), playType: type, players: [], sport: .baseball,
+                       category: "High school (60/90)", drill: drill, intensity: .routine, runnerTime: 4.3,
+                       usedCustomTime: false), outcome: outcome)
+    }
+
+    @Test func onlyHomeToFirstNonDoublePlaysCount() {
+        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .standard, .out)))
+        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .backhand, .safe)))
+        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .onTheRun, .error)))
+        #expect(!RepBreakdown.countsForFielding(rep("Home to 1st", .doublePlay, .safe)))
+        #expect(!RepBreakdown.countsForFielding(rep("Delivery + Pop (steal 2nd)", .standard, .safe, .catcher)))
+        #expect(!RepBreakdown.countsForFielding(rep("Tag up", .standard, .safe, .center)))
+        #expect(!RepBreakdown.countsForFielding(rep("3rd to Home", .standard, .safe, .left)))
+    }
+
+    @Test func fieldingPercentageLeavesTheOthersOut() {
+        let reps = [rep("Home to 1st", .standard, .out), rep("Home to 1st", .backhand, .out),
+                    rep("Home to 1st", .standard, .safe), rep("Home to 1st", .doublePlay, .safe),
+                    rep("Tag up", .standard, .safe, .center), rep("Delivery + Pop (steal 2nd)", .standard, .safe, .catcher)]
+        let fielding = RepBreakdown.fieldingTally(reps)
+        #expect(fielding.reps == 3)
+        #expect(fielding.fieldingText == ".667")
+        #expect(RepBreakdown.doublePlays(reps)?.reps == 1)
+        #expect(RepBreakdown.caughtStealing(reps)?.reps == 1)
+        // Positions show fielding %: the center fielder's tag up and the catcher's throw aren't in it
+        #expect(RepBreakdown.byPosition(reps).map(\.title) == ["6 · Shortstop"])
+        // Every rep still shows by drill and by play type
+        #expect(RepBreakdown.byDrill(reps).map(\.tally.reps).reduce(0, +) == 6)
+        #expect(RepBreakdown.byPlayType(reps).filter { !$0.isDetail }.map(\.tally.reps).reduce(0, +) == 6)
     }
 }
