@@ -1041,7 +1041,8 @@ struct MoreNaturalCallTests {
     }
 
     @Test func getEmAtHome() {
-        for said in ["get em at home", "Get 'em at home", "get him at home", "let's get 'em at home"] {
+        for said in ["get em at home", "Get 'em at home", "get him at home", "let's get 'em at home",
+                     "going four", "Going 4", "going for", "goin' four", "okay, going four"] {
             #expect(parse(said)?.drill == "3rd to Home", "\(said)")
         }
     }

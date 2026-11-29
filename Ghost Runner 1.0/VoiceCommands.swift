@@ -105,7 +105,7 @@ enum VoiceCommandParser {
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
         ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "coming down",
-         "stealing second", "get em at home", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
+         "stealing second", "get em at home", "going four", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
@@ -148,6 +148,8 @@ enum VoiceCommandParser {
             ("3rd to Home", toVariants("third", "home") + [
                 ["get", "em", "at", "home"], ["get", "him", "at", "home"], ["get", "them", "at", "home"],
                 ["get", "um", "at", "home"], ["getem", "at", "home"], ["gettem", "at", "home"],
+                ["going", "for", "four"], ["going", "four"], ["going", "4"], ["going", "for"], ["going", "fore"],
+                ["goin", "four"], ["goin", "4"], ["goin", "for"],
             ]),
             ("Tag up", [["tag", "up"], ["tagup"], ["tag", "ups"], ["tag", "it", "up"]]),
             ("Delivery + Pop (steal 2nd)", [
