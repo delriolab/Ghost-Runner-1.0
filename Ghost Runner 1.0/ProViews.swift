@@ -6,6 +6,8 @@ import SwiftData
 /// What the training screen needs for Pro; nil in the free app
 struct ProTraining {
     var fielder: Binding<String>
+    /// Who can be picked in this drill (only "Outfield" in the outfield drills)
+    var fielderOptions: [Fielder]
     /// The play called (Home to 1st only); nil in other drills
     var playType: Binding<String>?
     /// "6 · Shortstop · Out" once logged, until the next rep starts
@@ -35,11 +37,12 @@ struct VoiceDisplay: Equatable {
 /// "Fielding: 6 · Shortstop" and, in Home to 1st, "Play: Backhand" (player names are on hold for now)
 struct FielderCard: View {
     @Binding var fielder: String
+    let options: [Fielder]
     var playType: Binding<String>?
 
     private var current: Fielder { Fielder(rawValue: fielder) }
 
-    private var fielderOptions: [Fielder] { [.team] + Position.allCases.map(Fielder.position) }
+    private var fielderOptions: [Fielder] { options }
 
     private var fielderTitle: Binding<String> {
         Binding(

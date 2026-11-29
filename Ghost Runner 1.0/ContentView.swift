@@ -34,6 +34,8 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
+    /// Delivery + Pop's own fielder (the catcher to start), so it never replaces the called position
+    @AppStorage("proStealFielder") private var stealFielderRaw = Fielder.position(.catcher).rawValue
     /// The play called ("backhand", a double play); sticks like the fielder. Home to 1st only.
     @AppStorage("proPlayType") private var playTypeRaw = PlayType.standard.rawValue
     @State private var pendingRep: PendingRep?
@@ -102,13 +104,7 @@ struct ContentView: View {
         }
         .onChange(of: proEnabled) { clearRep() }
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
-        .onChange(of: baseballDrill) { _, drill in
-            resetTagUp()
-            // Stealing: the catcher makes the throw, so that's who's fielding until another is called
-            if proEnabled, drill == RepBreakdown.stealDrill {
-                setCall(fielder: .position(.catcher), playType: currentPlayType)
-            }
-        }
+        .onChange(of: baseballDrill) { resetTagUp() }
         .onChange(of: softballDrill) { resetTagUp() }
         .onAppear {
             voice.onCommand = handleVoice
@@ -313,7 +309,7 @@ struct ContentView: View {
         startTimer()
         guard proEnabled, let sport = path.last else { return }
         // Player names are on hold; a player picked in an earlier test build counts for the team
-        let saved = Fielder(rawValue: fielderRaw)
+        let saved = currentFielder
         let pending = PendingRep(
             fielder: saved.playerID == nil ? saved : .team,
             playType: currentPlayType,
@@ -378,8 +374,32 @@ struct ContentView: View {
     }
 
     /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
+    private var fieldingKind: DrillFielding.Kind {
+        DrillFielding.kind(for: path.last.map { drill(for: $0) } ?? "")
+    }
+
+    /// Who's fielding in the current drill: the outfield, Delivery + Pop's pick, or the called position
+    private var currentFielder: Fielder {
+        switch fieldingKind {
+        case .outfield: .outfield
+        case .stealing: Fielder(rawValue: stealFielderRaw)
+        case .called: Fielder(rawValue: fielderRaw)
+        }
+    }
+
+    /// The Fielding list for the current drill
+    private var fielderOptions: [Fielder] {
+        fieldingKind == .outfield ? [.outfield] : [.team] + Position.allCases.map(Fielder.position)
+    }
+
     private func setCall(fielder: Fielder, playType: PlayType) {
-        fielderRaw = fielder.rawValue
+        // Each kind of drill keeps its own fielder; the outfield drills are always the outfield
+        let fielder = fieldingKind == .outfield ? Fielder.outfield : fielder
+        switch fieldingKind {
+        case .outfield: break
+        case .stealing: stealFielderRaw = fielder.rawValue
+        case .called: fielderRaw = fielder.rawValue
+        }
         playTypeRaw = playType.rawValue
         if let pending = pendingRep {
             pendingRep = pending.crediting(fielder, playType: playType, players: ProStore.shared.players())
@@ -388,7 +408,8 @@ struct ContentView: View {
 
     private var proTraining: ProTraining {
         ProTraining(
-            fielder: Binding(get: { fielderRaw }, set: pickFielder),
+            fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
+            fielderOptions: fielderOptions,
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
@@ -454,17 +475,19 @@ struct ContentView: View {
             drillBinding(for: sport).wrappedValue = drill
             said.append(Self.spokenDrill(drill))
         }
-        let current = Fielder(rawValue: fielderRaw)
+        let current = currentFielder
+        // Outfield drills are always the outfield; a called position doesn't apply there
+        let named = fieldingKind == .outfield ? nil : command.fielder
         var playType = playTypesApply ? command.playType : nil
         // "Turn two" alone, then a number: that number's double play
-        if command.fielder != nil, playType == nil, playTypesApply, let at = turnTwoAt,
+        if named != nil, playType == nil, playTypesApply, let at = turnTwoAt,
            Date().timeIntervalSince(at) <= DoublePlay.followUp {
             playType = .doublePlay
         }
-        turnTwoAt = command.fielder == nil && playType == .doublePlay ? Date() : nil
+        turnTwoAt = named == nil && playType == .doublePlay ? Date() : nil
 
-        if command.fielder != nil || playType != nil {
-            let (fielder, type) = CallChange.apply(fielder: command.fielder, playType: playType,
+        if named != nil || playType != nil {
+            let (fielder, type) = CallChange.apply(fielder: named, playType: playType,
                                                    to: (current, currentPlayType))
             // "Turn two" with an outfielder up waits for the number that says where it starts
             if let playType, type != playType { said.append("Turn two") }
@@ -496,12 +519,13 @@ struct ContentView: View {
     /// Picked from the Fielding list: the play stays unless it can't be made there
     private func pickFielder(_ raw: String) {
         let fielder = Fielder(rawValue: raw)
+        guard fieldingKind != .outfield else { return }
         setCall(fielder: fielder, playType: currentPlayType.allowed(for: fielder.position) ? currentPlayType : .standard)
     }
 
     /// Picked from the Play list
     private func pickPlayType(_ raw: String) {
-        setCall(fielder: Fielder(rawValue: fielderRaw), playType: PlayType(rawValue: raw) ?? .standard)
+        setCall(fielder: currentFielder, playType: PlayType(rawValue: raw) ?? .standard)
     }
 
     /// "Home to first", "Delivery and pop"
@@ -520,6 +544,7 @@ struct ContentView: View {
         }
         let who = switch fielder {
         case .team: "Team"
+        case .outfield: "Outfield"
         case .position(let p): p.title
         case .player(let id): ProStore.shared.players().first { $0.id == id }?.name ?? "Player"
         }

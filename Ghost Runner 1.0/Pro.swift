@@ -193,7 +193,7 @@ final class Rep {
         self.date = date
         self.playerID = pending.fielder.playerID
         self.playerName = pending.playerName
-        self.positionRaw = pending.position?.rawValue ?? ""
+        self.positionRaw = pending.positionCode
         self.play = pending.play
         self.playTypeRaw = pending.playType.rawValue
         self.sportRaw = pending.sport.rawValue
@@ -216,6 +216,7 @@ final class Rep {
     /// "6 · Shortstop", "6 · Shortstop · Backhand", "6-4-3 double play", or "Team"
     var fielderLabel: String {
         if playType == .doublePlay, !play.isEmpty { return "\(play) double play" }
+        if positionRaw == Fielder.outfieldCode { return "Outfield" }
         let who = switch (playerName.isEmpty, position) {
         case (false, let position?): "\(playerName) · \(position.rawValue)"
         case (false, nil): playerName
@@ -244,11 +245,38 @@ enum CallChange {
     }
 }
 
+/// Who fields in each drill. Home to 2nd, Home to 3rd, 2nd to Home and Tag up are throws from the
+/// outfield, so they're simply "Outfield". Delivery + Pop has its own pick (the catcher to start) and
+/// every other drill uses the coach's called position, so switching drills never leaves the wrong one up.
+enum DrillFielding {
+    static let outfieldDrills: Set = ["Home to 2nd", "Home to 3rd", "2nd to Home", "Tag up"]
+
+    enum Kind: Equatable {
+        /// Fixed: the outfield
+        case outfield
+        /// Delivery + Pop's own pick
+        case stealing
+        /// The coach's called position
+        case called
+    }
+
+    static func kind(for drill: String) -> Kind {
+        if outfieldDrills.contains(drill) { return .outfield }
+        if drill == RepBreakdown.stealDrill { return .stealing }
+        return .called
+    }
+}
+
 /// The coach's pick of who is up: the whole team, a position, or a player. Saved as a string.
 enum Fielder: Equatable {
     case team
     case position(Position)
+    /// The outfield as a whole: the drills where the throw comes from the outfield
+    case outfield
     case player(UUID)
+
+    /// What reps fielded by the outfield store as their position
+    static let outfieldCode = "OF"
 
     /// Saved by the build before play types: a double play fielded at that position
     static let legacyDoublePlayPrefix = "doublePlay:"
@@ -259,6 +287,8 @@ enum Fielder: Equatable {
         } else if rawValue.hasPrefix(Self.legacyDoublePlayPrefix),
                   let p = Position(rawValue: String(rawValue.dropFirst(Self.legacyDoublePlayPrefix.count))) {
             self = .position(p)
+        } else if rawValue == "outfield" {
+            self = .outfield
         } else if rawValue.hasPrefix("player:"), let id = UUID(uuidString: String(rawValue.dropFirst(7))) {
             self = .player(id)
         } else {
@@ -270,6 +300,7 @@ enum Fielder: Equatable {
         switch self {
         case .team: "team"
         case .position(let p): "position:\(p.rawValue)"
+        case .outfield: "outfield"
         case .player(let id): "player:\(id.uuidString)"
         }
     }
@@ -284,6 +315,7 @@ enum Fielder: Equatable {
         switch self {
         case .team, .player: "Whole team"
         case .position(let p): p.numberedTitle
+        case .outfield: "Outfield"
         }
     }
 
@@ -298,6 +330,8 @@ struct PendingRep: Equatable {
     let fielder: Fielder
     let playerName: String
     let position: Position?
+    /// What the rep stores: "SS", "OF" for the outfield, or empty for the whole team
+    let positionCode: String
     let playType: PlayType
     /// "6-4-3" for a double play; empty otherwise
     let play: String
@@ -317,9 +351,10 @@ struct PendingRep: Equatable {
         let position: Position? = switch fielder {
         case .position(let p): p
         case .player: player?.position
-        case .team: nil
+        case .team, .outfield: nil
         }
         self.position = position
+        self.positionCode = fielder == .outfield ? Fielder.outfieldCode : position?.rawValue ?? ""
         // Play types only count in their drill, and only where the play can be made
         let type = drill == PlayType.drill && playType.allowed(for: position) ? playType : .standard
         self.playType = type

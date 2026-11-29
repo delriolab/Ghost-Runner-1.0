@@ -1328,3 +1328,26 @@ struct IntensityCallTests {
         #expect(parse("we're on fire today") == nil)
     }
 }
+
+struct DrillFieldingTests {
+    @Test func outfieldDrills() {
+        for drill in ["Home to 2nd", "Home to 3rd", "2nd to Home", "Tag up"] {
+            #expect(DrillFielding.kind(for: drill) == .outfield, "\(drill)")
+        }
+        #expect(DrillFielding.kind(for: "Home to 1st") == .called)
+        #expect(DrillFielding.kind(for: "3rd to Home") == .called)
+        #expect(DrillFielding.kind(for: "Delivery + Pop (steal 2nd)") == .stealing)
+    }
+
+    @Test func outfieldRepsSayOutfield() {
+        #expect(Fielder(rawValue: Fielder.outfield.rawValue) == .outfield)
+        #expect(Fielder.outfield.title == "Outfield")
+        let p = PendingRep(fielder: .outfield, players: [], sport: .baseball, category: "13U (54/80)",
+                           drill: "Tag up", intensity: .routine, runnerTime: 3.8, usedCustomTime: false)
+        #expect(p.position == nil)
+        #expect(p.positionCode == "OF")
+        let rep = Rep(p, outcome: .safe)
+        #expect(rep.fielderLabel == "Outfield")
+        #expect(!RepBreakdown.countsForGROP(rep))
+    }
+}
