@@ -444,6 +444,11 @@ struct ContentView: View {
 
         var said: [String] = []
         // A drill name switches drills first, so a play called with it ("home to first, backhand") counts
+        // Intensity applies from the next bat strike; a rep already running keeps its time
+        if let level = command.intensity, level != intensity {
+            intensity = level
+            said.append(level.title)
+        }
         if let drill = command.drill, let sport = path.last, drill != self.drill(for: sport),
            StandardTimes.table(for: sport).drills.contains(drill) {
             drillBinding(for: sport).wrappedValue = drill

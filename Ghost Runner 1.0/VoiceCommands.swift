@@ -6,7 +6,8 @@ import Foundation
 // It sticks until another one is said. The only result to call is "safe" (or "error"): a rep with no
 // call is an out ("out" also works, for coaches who say it). "Undo" takes back the last rep, and
 // "skip" ("bad hop", "bad fungo", "no rep", "do over") throws the rep out so it isn't recorded.
-// "Ghost Runner pause" / "Ghost Runner resume". A drill name ("tag up", "home to first") switches drills.
+// "Ghost Runner pause" / "Ghost Runner resume". A drill name ("tag up", "home to first") switches drills,
+// and "routine", "pressure" or "hair on fire" switches the intensity.
 // In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a
 // backhand"), or a double play ("turn two", "roll it", "let's get two", "double play"); where it's
 // fielded sets the route (5 → 5-4-3, 6 → 6-4-3, 4 → 4-6-3, 3 → 3-6-3). The play sticks, even when
@@ -33,6 +34,8 @@ struct VoiceCommand: Equatable {
     var playType: PlayType? = nil
     /// A drill to switch to, by its name in the drill list ("Tag up")
     var drill: String? = nil
+    /// "Routine", "pressure", "hair on fire"
+    var intensity: Intensity? = nil
 }
 
 enum VoiceCommandParser {
@@ -59,6 +62,16 @@ enum VoiceCommandParser {
                 }
             }
         }
+        var intensity: Intensity?
+        intensitySearch: for (level, phrases) in intensityPhrases {
+            for phrase in phrases {
+                if let i = index(of: phrase, in: words) {
+                    intensity = level
+                    words.removeSubrange(i..<(i + phrase.count))
+                    break intensitySearch
+                }
+            }
+        }
         var playType: PlayType?
         search: for (type, phrases) in playPhrases {
             for phrase in phrases {
@@ -74,7 +87,7 @@ enum VoiceCommandParser {
             while let i = index(of: filler, in: words) { words.removeSubrange(i..<(i + filler.count)) }
         }
 
-        if drill == nil, playType == nil {
+        if drill == nil, playType == nil, intensity == nil {
             if words == ["undo"] || words == ["scratch", "that"] {
                 return VoiceCommand(fielder: nil, action: .undo)
             }
@@ -98,19 +111,19 @@ enum VoiceCommandParser {
             }
         }
         if words.isEmpty {
-            guard drill != nil || playType != nil || action != nil else { return nil }
-            return VoiceCommand(fielder: nil, action: action, playType: playType, drill: drill)
+            guard drill != nil || playType != nil || intensity != nil || action != nil else { return nil }
+            return VoiceCommand(fielder: nil, action: action, playType: playType, drill: drill, intensity: intensity)
         }
         // Every other word has to be the fielder, so talk like "nice play short" changes nothing
         guard let fielder = fielder(exactly: words, roster: roster) else { return nil }
         // A double play only starts at 3, 4, 5 or 6
         if let playType, !playType.allowed(for: fielder.position) { return nil }
-        return VoiceCommand(fielder: fielder, action: action, playType: playType, drill: drill)
+        return VoiceCommand(fielder: fielder, action: action, playType: playType, drill: drill, intensity: intensity)
     }
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "out", "error", "undo", "skip", "bad hop", "bad fungo", "no rep", "do over", "tag up", "home to first", "delivery and pop", "coming down",
+        ["safe", "out", "error", "undo", "skip", "bad hop", "bad fungo", "no rep", "do over", "routine", "pressure", "hair on fire", "tag up", "home to first", "delivery and pop", "coming down",
          "stealing second", "get em at home", "going four", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
@@ -132,6 +145,14 @@ enum VoiceCommandParser {
                       "shortstop": "short stop", "ghostrunner": "ghost runner", "ghostrunners": "ghost runner"]
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
+
+    /// The three intensities, and how they may come back from the recognizer
+    private static let intensityPhrases: [(Intensity, [[String]])] = [
+        (.hairOnFire, [["hair", "on", "fire"], ["hairs", "on", "fire"], ["hair", "is", "on", "fire"],
+                       ["here", "on", "fire"], ["air", "on", "fire"], ["hare", "on", "fire"], ["hair", "fire"]]),
+        (.pressure, [["pressure"], ["pressured"], ["pressures"]]),
+        (.routine, [["routine"], ["routines"], ["routine", "play"]]),
+    ]
 
     /// Throw the rep out: a bad fungo, a terrible hop
     private static let skipPhrases: Set<[String]> = [

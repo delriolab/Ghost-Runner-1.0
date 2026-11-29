@@ -1294,3 +1294,37 @@ struct TeamProgressTests {
         #expect(RepTally.rateText(0.5) == ".500")
     }
 }
+
+struct IntensityCallTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+
+    @Test func theThreeIntensities() {
+        #expect(parse("routine")?.intensity == .routine)
+        #expect(parse("Pressure")?.intensity == .pressure)
+        #expect(parse("hair on fire")?.intensity == .hairOnFire)
+        #expect(parse("Hair on fire!")?.intensity == .hairOnFire)
+        #expect(parse("okay, hair on fire")?.intensity == .hairOnFire)
+        #expect(parse("let's go pressure")?.intensity == .pressure)
+    }
+
+    @Test func howTheRecognizerMightWriteHairOnFire() {
+        for said in ["hairs on fire", "here on fire", "air on fire", "hair's on fire"] {
+            #expect(parse(said)?.intensity == .hairOnFire, "\(said)")
+        }
+    }
+
+    @Test func withOtherCalls() {
+        let call = parse("pressure, short")
+        #expect(call?.intensity == .pressure)
+        #expect(call?.fielder == .position(.shortstop))
+        #expect(parse("hair on fire backhand 6")?.playType == .backhand)
+        #expect(parse("home to first routine")?.drill == "Home to 1st")
+        #expect(parse("home to first routine")?.intensity == .routine)
+    }
+
+    @Test func talkAboutPressureIsIgnored() {
+        #expect(parse("no pressure guys") == nil)
+        #expect(parse("make the routine play") == nil)
+        #expect(parse("we're on fire today") == nil)
+    }
+}
