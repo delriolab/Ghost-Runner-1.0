@@ -136,7 +136,7 @@ struct RepHistoryView: View {
                     LevelHistoryView(level: summary.level).modelContainer(context.container)
                 } label: {
                     SummaryRow(title: summary.level.title,
-                               detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(summary.reps) reps",
+                               detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
                                fielding: summary.fielding)
                 }
                 .listRowBackground(Theme.card)
@@ -176,7 +176,7 @@ struct LevelHistoryView: View {
                         .font(.system(size: 56, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(fielding.outs) outs in \(fielding.reps) reps")
+                    Text("\(fielding.outs) outs in \(repCount(fielding.reps))")
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                 }
@@ -190,7 +190,7 @@ struct LevelHistoryView: View {
                         DayReportView(day: day.day, level: level).modelContainer(context.container)
                     } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
-                                   detail: "\(day.reps) reps", fielding: day.fielding)
+                                   detail: repCount(day.reps), fielding: day.fielding)
                     }
                     .listRowBackground(Theme.card)
                 }
@@ -205,6 +205,9 @@ struct LevelHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+
+/// "1 rep", "15 reps"
+func repCount(_ n: Int) -> String { n == 1 ? "1 rep" : "\(n) reps" }
 
 /// "Saturday, Nov 28 / 15 reps        .733"
 private struct SummaryRow: View {
@@ -286,7 +289,7 @@ struct DayReportView: View {
                         .font(.system(size: 64, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(tally.outs) outs in \(tally.reps) reps" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
+                    Text("\(tally.outs) outs in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                     Text("Home to 1st, not counting double plays")
