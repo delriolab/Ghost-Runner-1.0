@@ -3,7 +3,7 @@ import SwiftData
 
 // MARK: - Ghost Runner Pro
 //
-// Pro records each rep: who was fielding and whether they got the out. Everything Pro is behind
+// Pro records each rep: who was grop and whether they got the out. Everything Pro is behind
 // `ProAccess.enabledKey` (off by default) and keeps its data in its own store, which isn't opened
 // unless Pro is on, so the free app trains exactly as before.
 
@@ -119,7 +119,7 @@ enum PlayType: String, CaseIterable, Identifiable {
     }
 }
 
-/// How the rep ended. An error isn't an out, so it counts against fielding % like a safe, but it's
+/// How the rep ended. An error isn't an out, so it counts against GROP like a safe, but it's
 /// kept apart so the report can show errors. (Glove and throwing errors are from older test builds.)
 enum RepOutcome: String, CaseIterable, Codable {
     case out, safe, error, gloveError, throwingError
@@ -171,7 +171,7 @@ final class Player {
 final class Rep {
     var id: UUID = UUID()
     var date: Date = Date()
-    /// Who was fielding; nil for the whole team
+    /// Who was grop; nil for the whole team
     var playerID: UUID?
     /// The player's name when the rep was logged, so history reads right after a rename or delete
     var playerName: String = ""
@@ -226,9 +226,9 @@ final class Rep {
     }
 }
 
-// MARK: - Who's fielding
+// MARK: - Who's grop
 
-/// How a call changes who's fielding and the play; both stick until changed. A new fielder keeps the
+/// How a call changes who's grop and the play; both stick until changed. A new fielder keeps the
 /// play ("make it a backhand" at third, then "6": still a backhand). A play called without a fielder
 /// that can't be made there ("turn two" with 8 up) waits for a number; a carried play that can't be made
 /// at the new spot (a double play moving to the outfield) goes back to straight up.
@@ -373,8 +373,8 @@ struct RepTally: Equatable {
     /// "75%" or "—"
     var outRateText: String { outRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—" }
 
-    /// Fielding percentage the scorebook way: ".833", "1.000", or "—"
-    var fieldingText: String {
+    /// Share of outs written the scorebook way: ".833", "1.000", or "—"
+    var rateText: String {
         guard let outRate else { return "—" }
         let thousandths = Int((outRate * 1000).rounded())
         return thousandths >= 1000 ? "1.000" : String(format: ".%03d", thousandths)
@@ -409,8 +409,8 @@ struct TeamLevel: Hashable, Identifiable {
 enum RepBreakdown {
     struct LevelSummary: Identifiable {
         let level: TeamLevel
-        /// Fielding % over every practice at this level
-        let fielding: RepTally
+        /// GROP over every practice at this level
+        let grop: RepTally
         let reps: Int
         let lastPractice: Date
         var id: String { level.id }
@@ -419,7 +419,7 @@ enum RepBreakdown {
     /// One summary per level, most recently practiced first
     static func levels(_ reps: [Rep]) -> [LevelSummary] {
         Dictionary(grouping: reps, by: TeamLevel.init).map { level, these in
-            LevelSummary(level: level, fielding: fieldingTally(these), reps: these.count,
+            LevelSummary(level: level, grop: gropTally(these), reps: these.count,
                          lastPractice: these.map(\.date).max() ?? .distantPast)
         }
         .sorted { $0.lastPractice > $1.lastPractice }
@@ -427,7 +427,7 @@ enum RepBreakdown {
 
     struct DaySummary: Identifiable {
         let day: Date
-        let fielding: RepTally
+        let grop: RepTally
         let reps: Int
         var id: Date { day }
     }
@@ -435,18 +435,20 @@ enum RepBreakdown {
     /// One summary per practice day, newest first
     static func days(_ reps: [Rep], calendar: Calendar = .current) -> [DaySummary] {
         Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
-            .map { DaySummary(day: $0, fielding: fieldingTally($1), reps: $1.count) }
+            .map { DaySummary(day: $0, grop: gropTally($1), reps: $1.count) }
             .sorted { $0.day > $1.day }
     }
 
-    /// Fielding % counts Home to 1st plays that aren't double plays; every other rep (double plays,
+    /// GROP, Ghost Runner Out Percentage: how often the defense gets the out against the ghost runner.
+    /// It isn't fielding % (fielding the ball cleanly); it's outs made. It counts Home to 1st plays that
+    /// aren't double plays; every other rep (double plays,
     /// stealing, tag ups, throws home) still shows in its own number but doesn't count against it
-    static func countsForFielding(_ rep: Rep) -> Bool {
+    static func countsForGROP(_ rep: Rep) -> Bool {
         rep.drill == PlayType.drill && rep.playType != .doublePlay
     }
 
-    static func fieldingTally(_ reps: [Rep]) -> RepTally {
-        RepTally(reps.filter(countsForFielding).map(\.outcome))
+    static func gropTally(_ reps: [Rep]) -> RepTally {
+        RepTally(reps.filter(countsForGROP).map(\.outcome))
     }
 
     /// Double plays turned; nil when there were none
@@ -463,9 +465,9 @@ enum RepBreakdown {
         var id: String { title }
     }
 
-    /// Fielding % per position (in scorebook order), then reps with no position as "Whole team"
+    /// GROP per position (in scorebook order), then reps with no position as "Whole team"
     static func byPosition(_ reps: [Rep]) -> [Row] {
-        let grouped = Dictionary(grouping: reps.filter(countsForFielding)) { $0.position }
+        let grouped = Dictionary(grouping: reps.filter(countsForGROP)) { $0.position }
         var rows = Position.allCases.compactMap { position in
             grouped[position].map { Row(title: position.numberedTitle, tally: RepTally($0.map(\.outcome))) }
         }

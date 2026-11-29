@@ -135,7 +135,7 @@ struct RepHistoryView: View {
                 Button { openLevel = summary.level } label: {
                     SummaryRow(title: summary.level.title,
                                detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
-                               fielding: summary.fielding)
+                               grop: summary.grop)
                 }
                 .listRowBackground(Theme.card)
             }
@@ -152,7 +152,7 @@ struct RepHistoryView: View {
     }
 }
 
-/// One level's practices: its overall fielding % on top, then one row per day
+/// One level's practices: its overall GROP on top, then one row per day
 struct LevelHistoryView: View {
     let level: TeamLevel
     @Environment(\.modelContext) private var context
@@ -174,19 +174,19 @@ struct LevelHistoryView: View {
     }
 
     var body: some View {
-        let fielding = RepBreakdown.fieldingTally(reps)
+        let grop = RepBreakdown.gropTally(reps)
         List {
             Section {
                 VStack(spacing: 4) {
-                    Text("FIELDING % · ALL PRACTICES")
+                    Text("GROP · ALL PRACTICES")
                         .font(.caption.weight(.bold))
                         .tracking(1.5)
                         .foregroundStyle(Theme.label)
-                    Text(fielding.fieldingText)
+                    Text(grop.rateText)
                         .font(.system(size: 56, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(outCount(fielding.outs)) in \(repCount(fielding.reps))")
+                    Text("\(outCount(grop.outs)) in \(repCount(grop.reps))")
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                 }
@@ -198,7 +198,7 @@ struct LevelHistoryView: View {
                 ForEach(RepBreakdown.days(reps)) { day in
                     Button { openDay = DayPick(day: day.day) } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
-                                   detail: repCount(day.reps), fielding: day.fielding)
+                                   detail: repCount(day.reps), grop: day.grop)
                     }
                     .listRowBackground(Theme.card)
                 }
@@ -239,7 +239,7 @@ func outCount(_ n: Int) -> String { n == 1 ? "1 out" : "\(n) outs" }
 private struct SummaryRow: View {
     let title: String
     let detail: String
-    let fielding: RepTally
+    let grop: RepTally
 
     var body: some View {
         HStack {
@@ -252,7 +252,7 @@ private struct SummaryRow: View {
                     .foregroundStyle(Theme.label)
             }
             Spacer()
-            Text(fielding.fieldingText)
+            Text(grop.rateText)
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
@@ -265,7 +265,7 @@ private struct SummaryRow: View {
     }
 }
 
-/// One practice day for one level: team fielding % on top, then broken down by position, play type
+/// One practice day for one level: team GROP on top, then broken down by position, play type
 /// or drill, then every rep (swipe to delete one)
 struct DayReportView: View {
     let day: Date
@@ -293,7 +293,7 @@ struct DayReportView: View {
         }, sort: \Rep.date, order: .reverse)
     }
 
-    private var tally: RepTally { RepBreakdown.fieldingTally(reps) }
+    private var tally: RepTally { RepBreakdown.gropTally(reps) }
 
     private var rows: [RepBreakdown.Row] {
         switch breakdown {
@@ -311,28 +311,28 @@ struct DayReportView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
                         .padding(.bottom, 4)
-                    Text("TEAM FIELDING %")
+                    Text("TEAM GROP")
                         .font(.caption.weight(.bold))
                         .tracking(1.5)
                         .foregroundStyle(Theme.label)
-                    Text(tally.fieldingText)
+                    Text(tally.rateText)
                         .font(.system(size: 64, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
                     Text("\(outCount(tally.outs)) in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
-                    Text("Home to 1st, not counting double plays")
+                    Text("Ghost Runner Out % · Home to 1st, not counting double plays")
                         .font(.caption)
                         .foregroundStyle(Theme.label)
                     if let turned = RepBreakdown.doublePlays(reps) {
-                        Text("Double plays \(turned.fieldingText) · \(turned.outs) of \(turned.reps)")
+                        Text("Double plays \(turned.rateText) · \(turned.outs) of \(turned.reps)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                             .padding(.top, 6)
                     }
                     if let steals = RepBreakdown.caughtStealing(reps) {
-                        Text("Caught stealing \(steals.fieldingText) · \(steals.outs) of \(steals.reps)")
+                        Text("Caught stealing \(steals.rateText) · \(steals.outs) of \(steals.reps)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                             .padding(.top, 2)
@@ -393,7 +393,7 @@ private struct BreakdownRow: View {
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(Theme.label)
-            Text(row.tally.fieldingText)
+            Text(row.tally.rateText)
                 .font(.body.weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)

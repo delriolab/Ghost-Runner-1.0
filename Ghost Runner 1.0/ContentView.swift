@@ -396,6 +396,21 @@ struct ContentView: View {
         )
     }
 
+    /// "Skip": a bad fungo or terrible hop isn't a rep. Drops the open rep, or removes the one just
+    /// logged if the next bat strike hasn't come yet.
+    private func skipRep() -> Bool {
+        if pendingRep != nil {
+            outTimer?.cancel()
+            pendingRep = nil
+            return true
+        }
+        if lastLogged != nil, let at = lastLoggedAt, RepCall.canChange(loggedAt: at, now: Date()) {
+            undoLastRep()
+            return true
+        }
+        return false
+    }
+
     private func undoLastRep() {
         if let rep = lastLogged { ProStore.shared.delete(rep) }
         lastLogged = nil
@@ -465,6 +480,8 @@ struct ContentView: View {
                 undoLastRep()
                 said.append("Undone")
             }
+        case .skip:
+            if skipRep() { said.append("Skipped") }
         case .pause, .resume, nil:
             break
         }

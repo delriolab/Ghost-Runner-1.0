@@ -827,12 +827,12 @@ struct DayReportTests {
                        runnerTime: 4.4, usedCustomTime: false), outcome: outcome)
     }
 
-    @Test func fieldingPercentageTheScorebookWay() {
-        #expect(RepTally([.out, .out, .out, .out, .out, .safe]).fieldingText == ".833")
-        #expect(RepTally([.out, .out]).fieldingText == "1.000")
-        #expect(RepTally([.safe]).fieldingText == ".000")
-        #expect(RepTally([.out, .gloveError]).fieldingText == ".500")   // old errors count as safe
-        #expect(RepTally().fieldingText == "—")
+    @Test func gropTheScorebookWay() {
+        #expect(RepTally([.out, .out, .out, .out, .out, .safe]).rateText == ".833")
+        #expect(RepTally([.out, .out]).rateText == "1.000")
+        #expect(RepTally([.safe]).rateText == ".000")
+        #expect(RepTally([.out, .gloveError]).rateText == ".500")   // old errors count as safe
+        #expect(RepTally().rateText == "—")
     }
 
     @Test func byPositionInScorebookOrder() {
@@ -841,7 +841,7 @@ struct DayReportTests {
         let rows = RepBreakdown.byPosition(reps)
         #expect(rows.map(\.title) == ["4 · 2nd base", "6 · Shortstop", "Whole team"])
         #expect(rows[1].tally.reps == 3)
-        #expect(rows[1].tally.fieldingText == ".667")
+        #expect(rows[1].tally.rateText == ".667")
     }
 
     @Test func byPlayTypeWithDoublePlayRoutes() {
@@ -851,9 +851,9 @@ struct DayReportTests {
         let rows = RepBreakdown.byPlayType(reps)
         #expect(rows.map(\.title) == ["Straight up", "On the run", "Backhand", "Double play", "5-4-3", "6-4-3"])
         #expect(rows.map(\.isDetail) == [false, false, false, false, true, true])
-        #expect(rows[2].tally.fieldingText == ".500")
+        #expect(rows[2].tally.rateText == ".500")
         #expect(rows[3].tally.reps == 3)
-        #expect(rows[5].tally.fieldingText == "1.000")
+        #expect(rows[5].tally.rateText == "1.000")
     }
 }
 
@@ -977,9 +977,9 @@ struct ErrorAndDrillVoiceTests {
         #expect(parse("that's an error on you") == nil)
     }
 
-    @Test func errorsCountAgainstFieldingButAreKept() {
+    @Test func errorsCountAgainstGROPButAreKept() {
         let tally = RepTally([.out, .out, .out, .error, .safe])
-        #expect(tally.fieldingText == ".600")
+        #expect(tally.rateText == ".600")
         #expect(tally.errors == 1)
         #expect(RepTally([.gloveError, .throwingError]).errors == 2)     // older test builds
         #expect(RepOutcome.error.isError)
@@ -1066,7 +1066,7 @@ struct StealingReportTests {
                     rep("Delivery + Pop (steal 2nd)", .out), rep("Home to 1st", .safe)]
         let steals = RepBreakdown.caughtStealing(reps)
         #expect(steals?.reps == 3)
-        #expect(steals?.fieldingText == ".667")
+        #expect(steals?.rateText == ".667")
         #expect(RepBreakdown.caughtStealing([rep("Home to 1st", .out)]) == nil)
     }
 
@@ -1117,7 +1117,7 @@ struct FillerWordTests {
     }
 }
 
-struct FieldingCountsTests {
+struct GROPCountsTests {
     private func rep(_ drill: String, _ type: PlayType, _ outcome: RepOutcome, _ position: Position = .shortstop) -> Rep {
         Rep(PendingRep(fielder: .position(position), playType: type, players: [], sport: .baseball,
                        category: "High school (60/90)", drill: drill, intensity: .routine, runnerTime: 4.3,
@@ -1125,25 +1125,25 @@ struct FieldingCountsTests {
     }
 
     @Test func onlyHomeToFirstNonDoublePlaysCount() {
-        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .standard, .out)))
-        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .backhand, .safe)))
-        #expect(RepBreakdown.countsForFielding(rep("Home to 1st", .onTheRun, .error)))
-        #expect(!RepBreakdown.countsForFielding(rep("Home to 1st", .doublePlay, .safe)))
-        #expect(!RepBreakdown.countsForFielding(rep("Delivery + Pop (steal 2nd)", .standard, .safe, .catcher)))
-        #expect(!RepBreakdown.countsForFielding(rep("Tag up", .standard, .safe, .center)))
-        #expect(!RepBreakdown.countsForFielding(rep("3rd to Home", .standard, .safe, .left)))
+        #expect(RepBreakdown.countsForGROP(rep("Home to 1st", .standard, .out)))
+        #expect(RepBreakdown.countsForGROP(rep("Home to 1st", .backhand, .safe)))
+        #expect(RepBreakdown.countsForGROP(rep("Home to 1st", .onTheRun, .error)))
+        #expect(!RepBreakdown.countsForGROP(rep("Home to 1st", .doublePlay, .safe)))
+        #expect(!RepBreakdown.countsForGROP(rep("Delivery + Pop (steal 2nd)", .standard, .safe, .catcher)))
+        #expect(!RepBreakdown.countsForGROP(rep("Tag up", .standard, .safe, .center)))
+        #expect(!RepBreakdown.countsForGROP(rep("3rd to Home", .standard, .safe, .left)))
     }
 
-    @Test func fieldingPercentageLeavesTheOthersOut() {
+    @Test func gropLeavesTheOthersOut() {
         let reps = [rep("Home to 1st", .standard, .out), rep("Home to 1st", .backhand, .out),
                     rep("Home to 1st", .standard, .safe), rep("Home to 1st", .doublePlay, .safe),
                     rep("Tag up", .standard, .safe, .center), rep("Delivery + Pop (steal 2nd)", .standard, .safe, .catcher)]
-        let fielding = RepBreakdown.fieldingTally(reps)
-        #expect(fielding.reps == 3)
-        #expect(fielding.fieldingText == ".667")
+        let grop = RepBreakdown.gropTally(reps)
+        #expect(grop.reps == 3)
+        #expect(grop.rateText == ".667")
         #expect(RepBreakdown.doublePlays(reps)?.reps == 1)
         #expect(RepBreakdown.caughtStealing(reps)?.reps == 1)
-        // Positions show fielding %: the center fielder's tag up and the catcher's throw aren't in it
+        // Positions show GROP: the center fielder's tag up and the catcher's throw aren't in it
         #expect(RepBreakdown.byPosition(reps).map(\.title) == ["6 · Shortstop"])
         // Every rep still shows by drill and by play type
         #expect(RepBreakdown.byDrill(reps).map(\.tally.reps).reduce(0, +) == 6)
@@ -1165,9 +1165,9 @@ struct TeamLevelTests {
         let levels = RepBreakdown.levels(reps)
         #expect(levels.count == 3)
         let thirteen = levels.first { $0.level.category == "13U (54/80)" }
-        #expect(thirteen?.fielding.fieldingText == ".500")
+        #expect(thirteen?.grop.rateText == ".500")
         let high = levels.first { $0.level.category == "High school (60/90)" }
-        #expect(high?.fielding.fieldingText == "1.000")
+        #expect(high?.grop.rateText == "1.000")
         #expect(high?.reps == 2)
         #expect(levels.last?.level.title == "Softball · High school")        // practiced longest ago
     }
@@ -1182,11 +1182,27 @@ struct TeamLevelTests {
                     rep(.baseball, "13U (54/80)", .out, daysAgo: 1)]
         let days = RepBreakdown.days(reps)
         #expect(days.map(\.reps) == [1, 2])
-        #expect(days[1].fielding.fieldingText == ".500")
+        #expect(days[1].grop.rateText == ".500")
     }
 
     @Test func levelTitles() {
         #expect(TeamLevel(sportRaw: "baseball", category: "13U (54/80)").title == "Baseball · 13U (54/80)")
         #expect(TeamLevel(sportRaw: "softball", category: "").title == "Softball")
+    }
+}
+
+struct SkipCallTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+
+    @Test func skipCalls() {
+        for said in ["skip", "Skip it", "skip that", "bad hop", "Bad fungo", "no rep", "do over", "okay, skip",
+                     "bad hop, skip", "let's do it over"] {
+            #expect(parse(said) == VoiceCommand(fielder: nil, action: .skip), "\(said)")
+        }
+    }
+
+    @Test func talkAboutHopsIsIgnored() {
+        #expect(parse("that was a bad hop for him") == nil)
+        #expect(parse("don't skip the drill") == nil)
     }
 }

@@ -4,7 +4,8 @@ import Foundation
 //
 // Who's fielding: a scorebook number ("6"), a position word ("short") or a player's name ("Jake").
 // It sticks until another one is said. The only result to call is "safe" (or "error"): a rep with no
-// call is an out ("out" also works, for coaches who say it). "Undo" takes back the last rep.
+// call is an out ("out" also works, for coaches who say it). "Undo" takes back the last rep, and
+// "skip" ("bad hop", "bad fungo", "no rep", "do over") throws the rep out so it isn't recorded.
 // "Ghost Runner pause" / "Ghost Runner resume". A drill name ("tag up", "home to first") switches drills.
 // In Home to 1st the coach can also call the play: "straight up", "on the run", "backhand" ("make it a
 // backhand"), or a double play ("turn two", "roll it", "let's get two", "double play"); where it's
@@ -19,6 +20,8 @@ struct VoiceCommand: Equatable {
         /// Not an out, like safe, but counted as an error
         case error
         case undo
+        /// Throw the rep out (bad fungo, terrible hop): it isn't recorded at all
+        case skip
         case pause
         case resume
     }
@@ -75,6 +78,9 @@ enum VoiceCommandParser {
             if words == ["undo"] || words == ["scratch", "that"] {
                 return VoiceCommand(fielder: nil, action: .undo)
             }
+            if skipPhrases.contains(words) {
+                return VoiceCommand(fielder: nil, action: .skip)
+            }
             if words.count == 3, Array(words[0...1]) == ["ghost", "runner"] {
                 if pauseWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .pause) }
                 if resumeWords.contains(words[2]) { return VoiceCommand(fielder: nil, action: .resume) }
@@ -104,7 +110,7 @@ enum VoiceCommandParser {
 
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
-        ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "coming down",
+        ["safe", "out", "error", "undo", "skip", "bad hop", "bad fungo", "no rep", "do over", "tag up", "home to first", "delivery and pop", "coming down",
          "stealing second", "get em at home", "going four", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
@@ -126,6 +132,13 @@ enum VoiceCommandParser {
                       "shortstop": "short stop", "ghostrunner": "ghost runner", "ghostrunners": "ghost runner"]
         return words.flatMap { (joined[$0] ?? $0).split(separator: " ").map(String.init) }
     }
+
+    /// Throw the rep out: a bad fungo, a terrible hop
+    private static let skipPhrases: Set<[String]> = [
+        ["skip"], ["skip", "it"], ["skip", "that"], ["skip", "this", "one"], ["skipped"],
+        ["bad", "hop"], ["bad", "hop", "skip"], ["bad", "fungo"], ["bad", "fungo", "skip"], ["bad", "fungo", "hit"],
+        ["no", "rep"], ["no", "wrap"], ["norep"], ["do", "over"], ["doover"], ["do", "it", "over"],
+    ]
 
     /// Words a coach may say around a call; skipped wherever they come. Longer phrases first.
     private static let fillers: [[String]] = [
