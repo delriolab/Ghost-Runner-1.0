@@ -1150,3 +1150,43 @@ struct FieldingCountsTests {
         #expect(RepBreakdown.byPlayType(reps).filter { !$0.isDetail }.map(\.tally.reps).reduce(0, +) == 6)
     }
 }
+
+struct TeamLevelTests {
+    private func rep(_ sport: Sport, _ category: String, _ outcome: RepOutcome, daysAgo: Int) -> Rep {
+        Rep(PendingRep(fielder: .position(.shortstop), players: [], sport: sport, category: category,
+                       drill: "Home to 1st", intensity: .routine, runnerTime: 4.3, usedCustomTime: false),
+            outcome: outcome, at: Date().addingTimeInterval(Double(-daysAgo * 86_400)))
+    }
+
+    @Test func eachLevelKeepsItsOwnStats() {
+        let reps = [rep(.baseball, "13U (54/80)", .out, daysAgo: 0), rep(.baseball, "13U (54/80)", .safe, daysAgo: 0),
+                    rep(.baseball, "High school (60/90)", .out, daysAgo: 0), rep(.baseball, "High school (60/90)", .out, daysAgo: 3),
+                    rep(.softball, "High school", .safe, daysAgo: 5)]
+        let levels = RepBreakdown.levels(reps)
+        #expect(levels.count == 3)
+        let thirteen = levels.first { $0.level.category == "13U (54/80)" }
+        #expect(thirteen?.fielding.fieldingText == ".500")
+        let high = levels.first { $0.level.category == "High school (60/90)" }
+        #expect(high?.fielding.fieldingText == "1.000")
+        #expect(high?.reps == 2)
+        #expect(levels.last?.level.title == "Softball · High school")        // practiced longest ago
+    }
+
+    @Test func sameCategoryNameInBothSportsStaysApart() {
+        let reps = [rep(.baseball, "High school", .out, daysAgo: 0), rep(.softball, "High school", .safe, daysAgo: 0)]
+        #expect(RepBreakdown.levels(reps).count == 2)
+    }
+
+    @Test func daysWithinALevel() {
+        let reps = [rep(.baseball, "13U (54/80)", .out, daysAgo: 0), rep(.baseball, "13U (54/80)", .safe, daysAgo: 1),
+                    rep(.baseball, "13U (54/80)", .out, daysAgo: 1)]
+        let days = RepBreakdown.days(reps)
+        #expect(days.map(\.reps) == [1, 2])
+        #expect(days[1].fielding.fieldingText == ".500")
+    }
+
+    @Test func levelTitles() {
+        #expect(TeamLevel(sportRaw: "baseball", category: "13U (54/80)").title == "Baseball · 13U (54/80)")
+        #expect(TeamLevel(sportRaw: "softball", category: "").title == "Softball")
+    }
+}

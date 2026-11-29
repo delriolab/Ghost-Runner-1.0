@@ -117,17 +117,10 @@ struct OutcomeBar: View {
 
 // MARK: - History
 
-/// One row per practice day, newest first; each opens that day's report
+/// One row per team level (sport and age group), most recent first; each opens that level's practices
 struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
-
-    /// Each day's fielding % and how many reps were logged in all
-    private var days: [(day: Date, tally: RepTally, reps: Int)] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
-        return grouped.keys.sorted(by: >).map { ($0, RepBreakdown.fieldingTally(grouped[$0]!), grouped[$0]!.count) }
-    }
 
     var body: some View {
         List {
@@ -137,27 +130,14 @@ struct RepHistoryView: View {
                     .foregroundStyle(Theme.label)
                     .listRowBackground(Theme.card)
             }
-            ForEach(days, id: \.day) { day in
+            ForEach(RepBreakdown.levels(reps)) { summary in
                 NavigationLink {
                     // Pushed screens don't always inherit the store, so hand it over
-                    DayReportView(day: day.day).modelContainer(context.container)
+                    LevelHistoryView(level: summary.level).modelContainer(context.container)
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(day.day.formatted(.dateTime.weekday(.wide).month().day()))
-                                .font(.headline)
-                                .foregroundStyle(Theme.text)
-                            Text("\(day.reps) reps")
-                                .font(.caption)
-                                .foregroundStyle(Theme.label)
-                        }
-                        Spacer()
-                        Text(day.tally.fieldingText)
-                            .font(.title3.weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.text)
-                    }
-                    .padding(.vertical, 4)
+                    SummaryRow(title: summary.level.title,
+                               detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(summary.reps) reps",
+                               fielding: summary.fielding)
                 }
                 .listRowBackground(Theme.card)
             }
@@ -169,10 +149,94 @@ struct RepHistoryView: View {
     }
 }
 
-/// One practice day: team fielding % on top, then broken down by position or by play type,
-/// then every rep (swipe to delete one)
+/// One level's practices: its overall fielding % on top, then one row per day
+struct LevelHistoryView: View {
+    let level: TeamLevel
+    @Environment(\.modelContext) private var context
+    @Query private var reps: [Rep]
+
+    init(level: TeamLevel) {
+        self.level = level
+        let sport = level.sportRaw
+        let category = level.category
+        _reps = Query(filter: #Predicate<Rep> { $0.sportRaw == sport && $0.category == category },
+                      sort: \Rep.date, order: .reverse)
+    }
+
+    var body: some View {
+        let fielding = RepBreakdown.fieldingTally(reps)
+        List {
+            Section {
+                VStack(spacing: 4) {
+                    Text("FIELDING % · ALL PRACTICES")
+                        .font(.caption.weight(.bold))
+                        .tracking(1.5)
+                        .foregroundStyle(Theme.label)
+                    Text(fielding.fieldingText)
+                        .font(.system(size: 56, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                    Text("\(fielding.outs) outs in \(fielding.reps) reps")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.label)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Theme.card)
+            }
+            Section {
+                ForEach(RepBreakdown.days(reps)) { day in
+                    NavigationLink {
+                        DayReportView(day: day.day, level: level).modelContainer(context.container)
+                    } label: {
+                        SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
+                                   detail: "\(day.reps) reps", fielding: day.fielding)
+                    }
+                    .listRowBackground(Theme.card)
+                }
+            } header: {
+                Text("Practices")
+                    .foregroundStyle(Theme.label)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle(level.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// "Saturday, Nov 28 / 15 reps        .733"
+private struct SummaryRow: View {
+    let title: String
+    let detail: String
+    let fielding: RepTally
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Theme.label)
+            }
+            Spacer()
+            Text(fielding.fieldingText)
+                .font(.title3.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// One practice day for one level: team fielding % on top, then broken down by position, play type
+/// or drill, then every rep (swipe to delete one)
 struct DayReportView: View {
     let day: Date
+    let level: TeamLevel
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
     @State private var breakdown = Breakdown.position
@@ -184,12 +248,16 @@ struct DayReportView: View {
         var id: String { rawValue }
     }
 
-    init(day: Date) {
+    init(day: Date, level: TeamLevel) {
         self.day = day
+        self.level = level
         let start = day
         let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
-        _reps = Query(filter: #Predicate<Rep> { $0.date >= start && $0.date < end },
-                      sort: \Rep.date, order: .reverse)
+        let sport = level.sportRaw
+        let category = level.category
+        _reps = Query(filter: #Predicate<Rep> {
+            $0.date >= start && $0.date < end && $0.sportRaw == sport && $0.category == category
+        }, sort: \Rep.date, order: .reverse)
     }
 
     private var tally: RepTally { RepBreakdown.fieldingTally(reps) }
@@ -206,6 +274,10 @@ struct DayReportView: View {
         List {
             Section {
                 VStack(spacing: 4) {
+                    Text(level.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .padding(.bottom, 4)
                     Text("TEAM FIELDING %")
                         .font(.caption.weight(.bold))
                         .tracking(1.5)

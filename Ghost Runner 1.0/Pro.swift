@@ -381,8 +381,64 @@ struct RepTally: Equatable {
     }
 }
 
+/// A team's level: sport and age group. Coaches with several teams usually have them at different
+/// levels, so history and reports are kept per level, never lumped together.
+struct TeamLevel: Hashable, Identifiable {
+    let sportRaw: String
+    let category: String
+
+    init(sportRaw: String, category: String) {
+        self.sportRaw = sportRaw
+        self.category = category
+    }
+
+    init(_ rep: Rep) {
+        self.init(sportRaw: rep.sportRaw, category: rep.category)
+    }
+
+    var id: String { "\(sportRaw)|\(category)" }
+
+    /// "Baseball · 13U (54/80)"
+    var title: String {
+        let sport = Sport(rawValue: sportRaw)?.title ?? sportRaw.capitalized
+        return category.isEmpty ? sport : "\(sport) · \(category)"
+    }
+}
+
 /// A practice day's reps grouped for the report
 enum RepBreakdown {
+    struct LevelSummary: Identifiable {
+        let level: TeamLevel
+        /// Fielding % over every practice at this level
+        let fielding: RepTally
+        let reps: Int
+        let lastPractice: Date
+        var id: String { level.id }
+    }
+
+    /// One summary per level, most recently practiced first
+    static func levels(_ reps: [Rep]) -> [LevelSummary] {
+        Dictionary(grouping: reps, by: TeamLevel.init).map { level, these in
+            LevelSummary(level: level, fielding: fieldingTally(these), reps: these.count,
+                         lastPractice: these.map(\.date).max() ?? .distantPast)
+        }
+        .sorted { $0.lastPractice > $1.lastPractice }
+    }
+
+    struct DaySummary: Identifiable {
+        let day: Date
+        let fielding: RepTally
+        let reps: Int
+        var id: Date { day }
+    }
+
+    /// One summary per practice day, newest first
+    static func days(_ reps: [Rep], calendar: Calendar = .current) -> [DaySummary] {
+        Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
+            .map { DaySummary(day: $0, fielding: fieldingTally($1), reps: $1.count) }
+            .sorted { $0.day > $1.day }
+    }
+
     /// Fielding % counts Home to 1st plays that aren't double plays; every other rep (double plays,
     /// stealing, tag ups, throws home) still shows in its own number but doesn't count against it
     static func countsForFielding(_ rep: Rep) -> Bool {
