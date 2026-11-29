@@ -869,6 +869,8 @@ struct VoicePlayAndPauseTests {
         #expect(parse("Turn two, third") == call(.third, .doublePlay))
         #expect(parse("turn 2 6") == call(.shortstop, .doublePlay))
         #expect(parse("turn it short") == call(.shortstop, .doublePlay))
+        #expect(parse("turning two, 6") == call(.shortstop, .doublePlay))
+        #expect(parse("5 turning two") == call(.third, .doublePlay))
         #expect(parse("turn two 4") == call(.second, .doublePlay))
         #expect(parse("turn two three") == call(.first, .doublePlay))
         #expect(parse("six turn two") == call(.shortstop, .doublePlay))
@@ -878,7 +880,8 @@ struct VoicePlayAndPauseTests {
     }
 
     @Test func doublePlayAlone() {
-        for said in ["Turn two", "roll it", "Double play", "let's get two", "get two", "turn to"] {
+        for said in ["Turn two", "roll it", "Double play", "let's get two", "get two", "turn to",
+                     "turning two", "Turning 2", "turning to", "turnin' two", "we're turning two"] {
             #expect(parse(said) == call(nil, .doublePlay), "\(said)")
         }
     }

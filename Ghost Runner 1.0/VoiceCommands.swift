@@ -104,7 +104,7 @@ enum VoiceCommandParser {
     /// Words to help the recognizer: the numbers, positions, roster names and calls
     static func vocabulary(roster: [RosterName]) -> [String] {
         ["safe", "out", "error", "undo", "tag up", "home to first", "delivery and pop", "coming down",
-         "stealing second", "get em at home", "turn two", "roll it", "let's get two", "double play", "on the run", "backhand",
+         "stealing second", "get em at home", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
          "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
@@ -127,7 +127,8 @@ enum VoiceCommandParser {
     }
 
     /// Words a coach may say before the call itself ("okay, let's…"), skipped at the start only
-    private static let leadIns: Set = ["okay", "ok", "alright", "allright", "now", "lets", "let", "us", "and", "so"]
+    private static let leadIns: Set = ["okay", "ok", "alright", "allright", "now", "lets", "let", "us", "and", "so",
+                                       "were", "we"]
 
     /// Drill names as they're said, keyed by their name in the drill list. "To" may come back as "2".
     private static let drillPhrases: [(String, [[String]])] = {
@@ -157,7 +158,8 @@ enum VoiceCommandParser {
     private static let playPhrases: [(PlayType, [[String]])] = [
         (.doublePlay, [
             ["lets", "get", "two"], ["lets", "get", "2"], ["lets", "get", "to"], ["let", "us", "get", "two"],
-            ["double", "play"], ["turn", "two"], ["turn", "2"], ["turn", "to"], ["turn", "too"], ["turn", "it"],
+            ["double", "play"], ["turning", "two"], ["turning", "2"], ["turning", "to"], ["turning", "too"],
+            ["turnin", "two"], ["turnin", "2"], ["turn", "in", "two"], ["turn", "two"], ["turn", "2"], ["turn", "to"], ["turn", "too"], ["turn", "it"],
             ["get", "two"], ["get", "2"], ["get", "to"], ["roll", "it"], ["role", "it"], ["rollit"],
         ]),
         (.backhand, [
