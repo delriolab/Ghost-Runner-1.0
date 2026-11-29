@@ -438,6 +438,53 @@ private struct RepRow: View {
     }
 }
 
+// MARK: - Voice log
+
+/// The last things voice heard: ✓ understood, ✗ ignored. Newest first.
+struct VoiceLogView: View {
+    @ObservedObject private var log = VoiceLog.shared
+
+    var body: some View {
+        List {
+            if log.entries.isEmpty {
+                Text("Nothing heard yet. Open the training screen with Pro and voice on, then talk.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.label)
+                    .listRowBackground(Theme.card)
+            }
+            ForEach(log.entries) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: entry.understoodAs == nil ? "xmark.circle" : "checkmark.circle.fill")
+                        .foregroundStyle(entry.understoodAs == nil ? Theme.label : Theme.ready)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\u{201C}\(entry.heard)\u{201D}")
+                            .foregroundStyle(Theme.text)
+                        if let other = entry.understoodAs, other != entry.heard {
+                            Text("Understood as \u{201C}\(other)\u{201D}")
+                                .font(.caption)
+                                .foregroundStyle(Theme.ready)
+                        }
+                        Text(entry.date.formatted(date: .omitted, time: .standard))
+                            .font(.caption)
+                            .foregroundStyle(Theme.label)
+                    }
+                }
+                .listRowBackground(Theme.card)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Voice Log")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Clear") { log.clear() }
+                    .disabled(log.entries.isEmpty)
+            }
+        }
+    }
+}
+
 // MARK: - Home and Settings
 
 /// Home screen card into rep history (Pro only)

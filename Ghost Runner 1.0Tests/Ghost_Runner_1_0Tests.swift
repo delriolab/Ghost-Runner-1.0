@@ -1206,3 +1206,16 @@ struct SkipCallTests {
         #expect(parse("don't skip the drill") == nil)
     }
 }
+
+@MainActor
+struct VoiceLogTests {
+    @Test func keepsTheLatestFifty() {
+        let log = VoiceLog()
+        for i in 0..<60 { log.add(heard: "call \(i)", understoodAs: i % 2 == 0 ? "call \(i)" : nil) }
+        #expect(log.entries.count == 50)
+        #expect(log.entries.first?.heard == "call 59")         // newest first
+        #expect(log.entries.first?.understoodAs == nil)
+        log.clear()
+        #expect(log.entries.isEmpty)
+    }
+}

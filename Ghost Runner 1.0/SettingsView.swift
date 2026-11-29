@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proVoice") private var voiceEnabled = true
     @AppStorage("proSayItBack") private var sayItBack = true
+    @State private var showVoiceLog = false
 
     var body: some View {
         ScrollView {
@@ -75,6 +76,32 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.label)
                         .padding(.horizontal, 16)
+
+                    if voiceEnabled {
+                        Button { showVoiceLog = true } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "text.bubble")
+                                    .foregroundStyle(Theme.label)
+                                Text("Voice log")
+                                    .foregroundStyle(Theme.text)
+                                Spacer()
+                                Image(systemName: "chevron.up")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Theme.label)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 52)
+                            .card()
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .padding(.top, 8)
+
+                        Text("What voice heard lately and whether it understood. Use it to spot words it keeps missing.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.label)
+                            .padding(.horizontal, 16)
+                    }
                 }
 
                 SectionHeader("Developer")
@@ -98,6 +125,19 @@ struct SettingsView: View {
             .padding(.top, 8)
         }
         .background(Theme.background)
+        // A sheet rather than a third pushed screen (pushing two deep froze the app on iPhone)
+        .sheet(isPresented: $showVoiceLog) {
+            NavigationStack {
+                VoiceLogView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showVoiceLog = false }
+                        }
+                    }
+            }
+            .preferredColorScheme(.dark)
+            .tint(Theme.text)
+        }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }

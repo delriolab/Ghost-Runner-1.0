@@ -112,15 +112,19 @@ final class VoiceListener: ObservableObject {
     func newCall() {
         guard status == .listening, let recognizer else { return }
         settle?.cancel()
-        task?.cancel()
-        sink.request?.endAudio()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
         request.contextualStrings = VoiceCommandParser.vocabulary(roster: roster)
-        request.taskHint = .confirmation
+        // General speech: the old .confirmation hint leaned toward yes/no answers, not baseball calls
+        request.taskHint = .unspecified
+
+        // Hand the microphone to the new request before ending the old one, so no audio falls in between
+        let old = sink.request
         sink.request = request
+        task?.cancel()
+        old?.endAudio()
 
         callID += 1
         task = recognizer.recognitionTask(with: request, resultHandler: Self.resultHandler(self, callID: callID))
@@ -162,7 +166,8 @@ final class VoiceListener: ObservableObject {
 
     // MARK: Results
 
-    private func handle(text: String, isFinal: Bool, failed: Bool, callID: Int) {
+    /// `texts`: the recognizer's best guess first, then its other guesses
+    private func handle(texts: [String], isFinal: Bool, failed: Bool, callID: Int) {
         guard callID == self.callID, status == .listening, !speaking else { return }
         if failed {
             // On-device recognition ends after long silence; just listen again
@@ -175,20 +180,28 @@ final class VoiceListener: ObservableObject {
         }
         settle?.cancel()
         if isFinal {
-            finishCall(text)
+            finishCall(texts)
             return
         }
         settle = Task { @MainActor in
             try? await Task.sleep(for: Self.callPause)
             guard !Task.isCancelled, callID == self.callID else { return }
-            self.finishCall(text)
+            self.finishCall(texts)
         }
     }
 
-    private func finishCall(_ text: String) {
-        if let command = VoiceCommandParser.parse(text, roster: roster) {
-            onCommand?(command)
+    /// Tries the best guess, then the recognizer's other guesses ("save" may also have been "safe")
+    private func finishCall(_ texts: [String]) {
+        let heard = texts.first { !$0.isEmpty } ?? ""
+        var understood: String?
+        for text in texts where !text.isEmpty {
+            if let command = VoiceCommandParser.parse(text, roster: roster) {
+                understood = text
+                onCommand?(command)
+                break
+            }
         }
+        if !heard.isEmpty { VoiceLog.shared.add(heard: heard, understoodAs: understood) }
         newCall()
     }
 
@@ -255,11 +268,14 @@ final class VoiceListener: ObservableObject {
     nonisolated private static func resultHandler(_ listener: VoiceListener, callID: Int)
         -> @Sendable (SFSpeechRecognitionResult?, Error?) -> Void {
         { [weak listener] result, error in
-            let text = result?.bestTranscription.formattedString ?? ""
+            var texts = [result?.bestTranscription.formattedString ?? ""]
+            for alternative in (result?.transcriptions ?? []).prefix(5) where !texts.contains(alternative.formattedString) {
+                texts.append(alternative.formattedString)
+            }
             let isFinal = result?.isFinal ?? false
             let failed = error != nil && result == nil
             Task { @MainActor in
-                listener?.handle(text: text, isFinal: isFinal, failed: failed, callID: callID)
+                listener?.handle(texts: texts, isFinal: isFinal, failed: failed, callID: callID)
             }
         }
     }
