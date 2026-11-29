@@ -121,6 +121,7 @@ struct OutcomeBar: View {
 struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
+    @State private var openLevel: TeamLevel?
 
     var body: some View {
         List {
@@ -131,10 +132,7 @@ struct RepHistoryView: View {
                     .listRowBackground(Theme.card)
             }
             ForEach(RepBreakdown.levels(reps)) { summary in
-                NavigationLink {
-                    // Pushed screens don't always inherit the store, so hand it over
-                    LevelHistoryView(level: summary.level).modelContainer(context.container)
-                } label: {
+                Button { openLevel = summary.level } label: {
                     SummaryRow(title: summary.level.title,
                                detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
                                fielding: summary.fielding)
@@ -146,6 +144,11 @@ struct RepHistoryView: View {
         .background(Theme.background)
         .navigationTitle("Rep History")
         .navigationBarTitleDisplayMode(.inline)
+        // Opened from state rather than nested NavigationLinks, which froze the app two levels deep
+        .navigationDestination(item: $openLevel) { level in
+            // Pushed screens don't always inherit the store, so hand it over
+            LevelHistoryView(level: level).modelContainer(context.container)
+        }
     }
 }
 
@@ -154,6 +157,7 @@ struct LevelHistoryView: View {
     let level: TeamLevel
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
+    @State private var openDay: Date?
 
     init(level: TeamLevel) {
         self.level = level
@@ -176,7 +180,7 @@ struct LevelHistoryView: View {
                         .font(.system(size: 56, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(fielding.outs) outs in \(repCount(fielding.reps))")
+                    Text("\(outCount(fielding.outs)) in \(repCount(fielding.reps))")
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                 }
@@ -186,9 +190,7 @@ struct LevelHistoryView: View {
             }
             Section {
                 ForEach(RepBreakdown.days(reps)) { day in
-                    NavigationLink {
-                        DayReportView(day: day.day, level: level).modelContainer(context.container)
-                    } label: {
+                    Button { openDay = day.day } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
                                    detail: repCount(day.reps), fielding: day.fielding)
                     }
@@ -203,11 +205,17 @@ struct LevelHistoryView: View {
         .background(Theme.background)
         .navigationTitle(level.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openDay) { day in
+            DayReportView(day: day, level: level).modelContainer(context.container)
+        }
     }
 }
 
 /// "1 rep", "15 reps"
 func repCount(_ n: Int) -> String { n == 1 ? "1 rep" : "\(n) reps" }
+
+/// "1 out", "11 outs"
+func outCount(_ n: Int) -> String { n == 1 ? "1 out" : "\(n) outs" }
 
 /// "Saturday, Nov 28 / 15 reps        .733"
 private struct SummaryRow: View {
@@ -230,8 +238,12 @@ private struct SummaryRow: View {
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.label)
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 
@@ -289,7 +301,7 @@ struct DayReportView: View {
                         .font(.system(size: 64, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
-                    Text("\(tally.outs) outs in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
+                    Text("\(outCount(tally.outs)) in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
                     Text("Home to 1st, not counting double plays")
