@@ -46,7 +46,7 @@ struct SettingsView: View {
                 .frame(minHeight: 52)
                 .card()
 
-                Text("Logs every rep for whoever is fielding: an out unless you call safe. Rep History on the home screen shows GROP (Ghost Runner Out %) for each team level. Turn off to use the app exactly as before.")
+                Text("Logs every rep for whoever is fielding: an out unless you call safe. Defensive Analytics on the home screen shows GROP (Ghost Runner Out %) for each team level. Turn off to use the app exactly as before.")
                     .font(.footnote)
                     .foregroundStyle(Theme.label)
                     .padding(.horizontal, 16)

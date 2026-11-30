@@ -120,7 +120,8 @@ struct OutcomeBar: View {
 
 // MARK: - History
 
-/// One row per team level (sport and age group), most recent first; each opens that level's practices
+/// Defensive Analytics: one row per team level (sport and age group), most recent first; each opens
+/// that level's practices
 struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
@@ -145,7 +146,7 @@ struct RepHistoryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Rep History")
+        .navigationTitle("Defensive Analytics")
         .navigationBarTitleDisplayMode(.inline)
         // Opened from state rather than nested NavigationLinks, which froze the app two levels deep
         .navigationDestination(item: $openLevel) { level in
@@ -524,13 +525,15 @@ struct VoiceLogView: View {
 
 // MARK: - Home and Settings
 
-/// Home screen card into rep history (Pro only)
+/// Home screen card into Defensive Analytics (Pro only)
 struct RepHistoryCardLabel: View {
     var body: some View {
         HStack(alignment: .center) {
-            Text("Rep History")
+            Text("Defensive Analytics")
                 .font(.title2.weight(.heavy))
                 .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text("PRO")
                 .font(.caption2.weight(.heavy))
                 .foregroundStyle(Theme.onAccent)
