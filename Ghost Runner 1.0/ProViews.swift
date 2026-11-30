@@ -4,17 +4,17 @@ import SwiftData
 // MARK: - Training screen pieces
 
 /// What the training screen needs for Pro; nil in the free app
-/// "Team" or a player profile, for the Training for row
+/// A named team, a player, or "Team" (no name yet), for the Training for row
 struct TrainingOption: Identifiable, Equatable {
-    /// "" for the team, else the player's id
+    /// "team:<id>", "player:<id>", or "" for a team with no name yet
     let id: String
     let title: String
 }
 
 struct ProTraining {
-    /// Who the reps are for: "" (team) or a player profile's id
+    /// Who the reps are for (see TrainingOption.id)
     var trainingFor: Binding<String>
-    /// Team first, then the player profiles; the row only shows once there's a player
+    /// Teams first, then players
     var trainingOptions: [TrainingOption]
     var fielder: Binding<String>
     /// Who can be picked in this drill (only "Outfield" in the outfield drills)
@@ -76,7 +76,8 @@ struct FielderCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let trainingFor, trainingOptions.count > 1 {
+            // Shown once there's a choice, or a named team to show
+            if let trainingFor, trainingOptions.count > 1 || trainingOptions.first?.id.isEmpty == false {
                 PickerRow(label: "Training for", options: trainingOptions.map(\.title), selection: Binding(
                     get: { trainingOptions.first { $0.id == trainingFor.wrappedValue }?.title ?? "Team" },
                     set: { title in
@@ -151,9 +152,14 @@ struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     // One unfiltered query, split in code: two filtered live queries here redrew the screen endlessly
     @Query(sort: \Rep.date, order: .reverse) private var allReps: [Rep]
-    private var teamReps: [Rep] { allReps.filter { $0.profileKey.isEmpty } }
+    /// Team reps from before named teams (or with none picked), listed by level
+    private var levelReps: [Rep] { allReps.filter { $0.profileKey.isEmpty && $0.teamKey.isEmpty } }
     private var playerReps: [Rep] { allReps.filter { !$0.profileKey.isEmpty } }
     @Query(sort: \Player.createdAt) private var players: [Player]
+    @Query(sort: \Team.createdAt) private var teamList: [Team]
+    @State private var teamEdit: TeamEditor.Mode?
+    @State private var deletingTeam: Team?
+    @State private var confirmingTeamDelete = false
     @State private var group: Group = .teams
     @State private var openScope: RepScope?
     @State private var addingPlayer = false
@@ -194,6 +200,15 @@ struct RepHistoryView: View {
         .sheet(isPresented: $addingPlayer) {
             ProfileEditor().modelContainer(context.container)
         }
+        .sheet(item: $teamEdit) { mode in
+            TeamEditor(mode: mode).modelContainer(context.container)
+        }
+        .confirmationDialog("Delete this team?", isPresented: $confirmingTeamDelete,
+                            titleVisibility: .visible, presenting: deletingTeam) { team in
+            Button("Delete \(team.name) and all of its reps", role: .destructive) { delete(team) }
+        } message: { _ in
+            Text("Other teams and players aren\u{2019}t affected.")
+        }
         .confirmationDialog("Delete this player?", isPresented: $confirmingDelete,
                             titleVisibility: .visible, presenting: deleting) { player in
             Button("Delete \(player.name) and all of \(player.name)\u{2019}s reps", role: .destructive) {
@@ -205,19 +220,60 @@ struct RepHistoryView: View {
     }
 
     @ViewBuilder private var teams: some View {
-        if teamReps.isEmpty {
-            Text("No team reps yet. With Pro on, every rep is logged on the training screen: an out unless you call \u{201C}safe\u{201D}.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.label)
-                .listRowBackground(Theme.card)
-        }
-        ForEach(RepBreakdown.levels(teamReps)) { summary in
-            Button { openScope = .team(summary.level) } label: {
-                SummaryRow(title: summary.level.title,
-                           detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
-                           byIntensity: summary.byIntensity)
+        Section {
+            Button { teamEdit = .add } label: {
+                Label("Add team", systemImage: "plus.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(Theme.accent)
             }
             .listRowBackground(Theme.card)
+            if teamList.isEmpty && levelReps.isEmpty {
+                Text("Add each team you coach with its name, sport and age group, then pick it under \u{201C}Training for\u{201D} on the training screen. Two teams at the same age group stay separate.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.label)
+                    .listRowBackground(Theme.card)
+            }
+            ForEach(teamList) { team in
+                let reps = allReps.filter { $0.teamKey == team.id.uuidString }
+                Button { openScope = .namedTeam(id: team.id, name: team.name) } label: {
+                    SummaryRow(title: team.name,
+                               detail: "\(team.sport.title) · \(team.category) · "
+                                   + (reps.first.map { "Last practice \($0.date.formatted(.dateTime.month().day()))" } ?? "No reps yet"),
+                               byIntensity: RepBreakdown.gropByIntensity(reps))
+                }
+                .swipeActions {
+                    Button("Delete", role: .destructive) {
+                        deletingTeam = team
+                        confirmingTeamDelete = true
+                    }
+                    Button("Rename") { teamEdit = .rename(team) }
+                        .tint(Theme.chartEarlier)
+                }
+                .listRowBackground(Theme.card)
+            }
+        }
+        // Team reps from before named teams, by level; swipe to give one a name
+        if !levelReps.isEmpty {
+            Section {
+                ForEach(RepBreakdown.levels(levelReps)) { summary in
+                    Button { openScope = .team(summary.level) } label: {
+                        SummaryRow(title: summary.level.title,
+                                   detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
+                                   byIntensity: summary.byIntensity)
+                    }
+                    .swipeActions {
+                        Button("Name it") { teamEdit = .nameLevel(summary.level) }
+                            .tint(Theme.chartEarlier)
+                    }
+                    .listRowBackground(Theme.card)
+                }
+            } header: {
+                Text("Not named yet")
+                    .foregroundStyle(Theme.label)
+            } footer: {
+                Text("Swipe left on one and tap Name it to turn it into a team, keeping its history.")
+                    .foregroundStyle(Theme.label)
+            }
         }
     }
 
@@ -254,6 +310,15 @@ struct RepHistoryView: View {
         }
     }
 
+    private func delete(_ team: Team) {
+        let key = team.id.uuidString
+        let reps = (try? context.fetch(FetchDescriptor<Rep>(predicate: #Predicate { $0.teamKey == key }))) ?? []
+        reps.forEach(context.delete)
+        context.delete(team)
+        try? context.save()
+        deletingTeam = nil
+    }
+
     private func delete(_ player: Player) {
         let key = player.id.uuidString
         let reps = (try? context.fetch(FetchDescriptor<Rep>(predicate: #Predicate { $0.profileKey == key }))) ?? []
@@ -261,6 +326,127 @@ struct RepHistoryView: View {
         context.delete(player)
         try? context.save()
         deleting = nil
+    }
+}
+
+/// Add a team, rename one, or name a level's existing reps (keeping their history)
+struct TeamEditor: View {
+    enum Mode: Identifiable {
+        case add
+        case rename(Team)
+        case nameLevel(TeamLevel)
+
+        var id: String {
+            switch self {
+            case .add: "add"
+            case .rename(let team): "rename|\(team.id.uuidString)"
+            case .nameLevel(let level): "level|\(level.id)"
+            }
+        }
+    }
+
+    let mode: Mode
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var sport = Sport.baseball
+    @State private var category = ""
+    @FocusState private var focused: Bool
+
+    private var categories: [String] { StandardTimes.table(for: sport).categories }
+
+    /// Sport and age group are only picked for a new team
+    private var picksLevel: Bool { if case .add = mode { return true } else { return false } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Team name", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .focused($focused)
+                } footer: {
+                    if case .nameLevel = mode {
+                        Text("Its reps so far move to this team.")
+                    }
+                }
+                .listRowBackground(Theme.card)
+
+                if picksLevel {
+                    Section {
+                        Picker("Sport", selection: $sport) {
+                            ForEach(Sport.allCases) { Text($0.title).tag($0) }
+                        }
+                        Picker("Age group", selection: $category) {
+                            ForEach(categories, id: \.self) { Text($0).tag($0) }
+                        }
+                    } footer: {
+                        Text("Picking this team on the training screen sets its age group.")
+                    }
+                    .listRowBackground(Theme.card)
+                } else if case .nameLevel(let level) = mode {
+                    Section {
+                        LabeledContent("Level", value: level.title)
+                    }
+                    .listRowBackground(Theme.card)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onChange(of: sport) {
+                if !categories.contains(category) { category = StandardTimes.table(for: sport).defaultCategory }
+            }
+            .onAppear(perform: start)
+        }
+        .preferredColorScheme(.dark)
+        .tint(Theme.text)
+    }
+
+    private var title: String {
+        switch mode {
+        case .add: "Add Team"
+        case .rename: "Rename Team"
+        case .nameLevel: "Name This Team"
+        }
+    }
+
+    private func start() {
+        switch mode {
+        case .add:
+            category = StandardTimes.table(for: sport).defaultCategory
+        case .rename(let team):
+            name = team.name
+        case .nameLevel:
+            break
+        }
+        focused = true
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        switch mode {
+        case .add:
+            context.insert(Team(name: trimmed, sport: sport, category: category))
+            try? context.save()
+        case .rename(let team):
+            team.name = trimmed
+            try? context.save()
+        case .nameLevel(let level):
+            ProStore.shared.name(level, as: trimmed)
+        }
+        dismiss()
     }
 }
 

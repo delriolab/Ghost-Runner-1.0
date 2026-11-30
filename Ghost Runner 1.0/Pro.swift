@@ -144,6 +144,25 @@ enum RepOutcome: String, CaseIterable, Codable {
 // Every property has a default and relationships are avoided, so the store can sync with iCloud later.
 
 @Model
+final class Team {
+    var id: UUID = UUID()
+    /// "Storm 12U"
+    var name: String = ""
+    var sportRaw: String = Sport.baseball.rawValue
+    /// Age group, as in the training screen's list
+    var category: String = ""
+    var createdAt: Date = Date()
+
+    init(name: String, sport: Sport, category: String) {
+        self.name = name
+        self.sportRaw = sport.rawValue
+        self.category = category
+    }
+
+    var sport: Sport { Sport(rawValue: sportRaw) ?? .baseball }
+}
+
+@Model
 final class Player {
     var id: UUID = UUID()
     var name: String = ""
@@ -192,6 +211,9 @@ final class Rep {
     /// The player profile this rep was private training for: its id, or "" for team reps.
     /// A plain string because a live query filtered on an optional field redrew the screen endlessly.
     var profileKey: String = ""
+    /// The named team this rep was for: its id, or "" (a player's private training, or a team rep from
+    /// before named teams, which is listed by its level)
+    var teamKey: String = ""
 
     init(_ pending: PendingRep, outcome: RepOutcome, at date: Date = Date()) {
         self.date = date
@@ -201,6 +223,7 @@ final class Rep {
         self.play = pending.play
         self.playTypeRaw = pending.playType.rawValue
         self.profileKey = pending.profileID?.uuidString ?? ""
+        self.teamKey = pending.teamID?.uuidString ?? ""
         self.sportRaw = pending.sport.rawValue
         self.category = pending.category
         self.drill = pending.drill
@@ -340,6 +363,8 @@ struct PendingRep: Equatable {
     let playType: PlayType
     /// Private training for this player profile; nil for the team
     let profileID: UUID?
+    /// The named team; nil for a player, or a team without a name yet
+    let teamID: UUID?
     /// "6-4-3" for a double play; empty otherwise
     let play: String
     let sport: Sport
@@ -349,9 +374,12 @@ struct PendingRep: Equatable {
     let runnerTime: Double
     let usedCustomTime: Bool
 
-    init(fielder: Fielder, playType: PlayType = .standard, profileID: UUID? = nil, players: [Player], sport: Sport,
-         category: String, drill: String, intensity: Intensity, runnerTime: Double, usedCustomTime: Bool) {
+    init(fielder: Fielder, playType: PlayType = .standard, profileID: UUID? = nil, teamID: UUID? = nil,
+         players: [Player], sport: Sport, category: String, drill: String, intensity: Intensity,
+         runnerTime: Double, usedCustomTime: Bool) {
         self.profileID = profileID
+        // A rep is for a player or a team, never both
+        self.teamID = profileID == nil ? teamID : nil
         // A player who has since been deleted counts for the team
         let player = fielder.playerID.flatMap { id in players.first { $0.id == id } }
         self.fielder = player == nil && fielder.playerID != nil ? .team : fielder
@@ -379,7 +407,7 @@ struct PendingRep: Equatable {
 extension PendingRep {
     /// The same rep credited to someone else, e.g. when the coach names the fielder in the call
     func crediting(_ fielder: Fielder, playType: PlayType, players: [Player]) -> PendingRep {
-        PendingRep(fielder: fielder, playType: playType, profileID: profileID, players: players, sport: sport,
+        PendingRep(fielder: fielder, playType: playType, profileID: profileID, teamID: teamID, players: players, sport: sport,
                    category: category, drill: drill, intensity: intensity, runnerTime: runnerTime,
                    usedCustomTime: usedCustomTime)
     }
@@ -459,30 +487,34 @@ extension Rep {
     }
 }
 
-/// Whose numbers a screen shows: a team level (team reps only), or one player's private training
+/// Whose numbers a screen shows: a named team, a level's team reps from before it had a name, or one
+/// player's private training
 enum RepScope: Hashable, Identifiable {
+    /// Team reps with no named team, listed by level
     case team(TeamLevel)
+    case namedTeam(id: UUID, name: String)
     case player(id: UUID, name: String)
 
     var id: String {
         switch self {
         case .team(let level): "team|\(level.id)"
+        case .namedTeam(let id, _): "named|\(id.uuidString)"
         case .player(let id, _): "player|\(id.uuidString)"
         }
     }
 
-    /// "Baseball · 13U (54/80)" or the player's name
+    /// "Baseball · 13U (54/80)", the team's name, or the player's name
     var title: String {
         switch self {
         case .team(let level): level.title
-        case .player(_, let name): name
+        case .namedTeam(_, let name), .player(_, let name): name
         }
     }
 
     /// "TEAM GROP" for a team, "GROP" for a player
     var gropLabel: String {
-        if case .team = self { return "TEAM GROP" }
-        return "GROP"
+        if case .player = self { return "GROP" }
+        return "TEAM GROP"
     }
 
     /// Every rep in this scope
@@ -491,7 +523,12 @@ enum RepScope: Hashable, Identifiable {
         case .team(let level):
             let sport = level.sportRaw
             let category = level.category
-            return #Predicate<Rep> { $0.sportRaw == sport && $0.category == category && $0.profileKey == "" }
+            return #Predicate<Rep> {
+                $0.sportRaw == sport && $0.category == category && $0.profileKey == "" && $0.teamKey == ""
+            }
+        case .namedTeam(let id, _):
+            let team = id.uuidString
+            return #Predicate<Rep> { $0.teamKey == team }
         case .player(let id, _):
             let profile = id.uuidString
             return #Predicate<Rep> { $0.profileKey == profile }
@@ -506,8 +543,11 @@ enum RepScope: Hashable, Identifiable {
             let category = level.category
             return #Predicate<Rep> {
                 $0.date >= start && $0.date < end && $0.sportRaw == sport && $0.category == category
-                    && $0.profileKey == ""
+                    && $0.profileKey == "" && $0.teamKey == ""
             }
+        case .namedTeam(let id, _):
+            let team = id.uuidString
+            return #Predicate<Rep> { $0.date >= start && $0.date < end && $0.teamKey == team }
         case .player(let id, _):
             let profile = id.uuidString
             return #Predicate<Rep> { $0.date >= start && $0.date < end && $0.profileKey == profile }
@@ -686,8 +726,26 @@ final class ProStore {
     var container: ModelContainer? {
         if let opened { return opened }
         let config = ModelConfiguration("GhostRunnerPro", isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
-        opened = try? ModelContainer(for: Player.self, Rep.self, configurations: config)
+        opened = try? ModelContainer(for: Player.self, Rep.self, Team.self, configurations: config)
         return opened
+    }
+
+    func teams() -> [Team] {
+        guard let context = container?.mainContext else { return [] }
+        let all = (try? context.fetch(FetchDescriptor<Team>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        return all
+    }
+
+    /// Names an existing level group: creates the team and moves that level's unnamed team reps to it
+    @discardableResult
+    func name(_ level: TeamLevel, as name: String) -> Team? {
+        guard let context = container?.mainContext, let sport = Sport(rawValue: level.sportRaw) else { return nil }
+        let team = Team(name: name, sport: sport, category: level.category)
+        context.insert(team)
+        let reps = (try? context.fetch(FetchDescriptor<Rep>(predicate: RepScope.team(level).filter))) ?? []
+        for rep in reps { rep.teamKey = team.id.uuidString }
+        try? context.save()
+        return team
     }
 
     func players() -> [Player] {

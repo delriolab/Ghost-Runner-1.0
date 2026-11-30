@@ -1430,3 +1430,55 @@ struct OneHandTests {
         #expect(PlayType.oneHand.allowed(for: .center))
     }
 }
+
+@MainActor
+struct NamedTeamTests {
+    private func pending(team: UUID? = nil, profile: UUID? = nil, _ category: String = "12U") -> PendingRep {
+        PendingRep(fielder: .position(.shortstop), profileID: profile, teamID: team, players: [], sport: .baseball,
+                   category: category, drill: "Home to 1st", intensity: .routine, runnerTime: 4.3,
+                   usedCustomTime: false)
+    }
+
+    @Test func twoTeamsAtTheSameLevelStayApart() throws {
+        let store = ProStore(inMemory: true)
+        let context = try #require(store.container?.mainContext)
+        let storm = Team(name: "Storm 12U", sport: .baseball, category: "11U–12U (50/70)")
+        let tigers = Team(name: "Tigers 12U", sport: .baseball, category: "11U–12U (50/70)")
+        context.insert(storm)
+        context.insert(tigers)
+        store.record(pending(team: storm.id), outcome: .out)
+        store.record(pending(team: storm.id), outcome: .out)
+        store.record(pending(team: tigers.id), outcome: .safe)
+        let stormReps = try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.namedTeam(id: storm.id, name: "Storm 12U").filter))
+        let tigerReps = try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.namedTeam(id: tigers.id, name: "Tigers 12U").filter))
+        #expect(stormReps.count == 2)
+        #expect(tigerReps.count == 1)
+    }
+
+    @Test func namingALevelKeepsItsHistory() throws {
+        let store = ProStore(inMemory: true)
+        let context = try #require(store.container?.mainContext)
+        let level = TeamLevel(sportRaw: "baseball", category: "13U (54/80)")
+        store.record(pending(profile: nil, "13U (54/80)"), outcome: .out)
+        store.record(pending(profile: nil, "13U (54/80)"), outcome: .safe)
+        store.record(pending(profile: UUID(), "13U (54/80)"), outcome: .out)        // a player's, stays theirs
+        let team = try #require(store.name(level, as: "Storm 13U"))
+        let named = try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.namedTeam(id: team.id, name: team.name).filter))
+        #expect(named.count == 2)
+        #expect(try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.team(level).filter)).isEmpty)
+        #expect(store.teams().map(\.name) == ["Storm 13U"])
+    }
+
+    @Test func aRepIsForATeamOrAPlayerNotBoth() {
+        let p = pending(team: UUID(), profile: UUID())
+        #expect(p.teamID == nil)
+        #expect(p.profileID != nil)
+        #expect(Rep(pending(team: UUID()), outcome: .out).teamKey.isEmpty == false)
+    }
+
+    @Test func titles() {
+        let scope = RepScope.namedTeam(id: UUID(), name: "Storm 12U")
+        #expect(scope.title == "Storm 12U")
+        #expect(scope.gropLabel == "TEAM GROP")
+    }
+}

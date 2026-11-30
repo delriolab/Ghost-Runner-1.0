@@ -46,7 +46,7 @@ struct SettingsView: View {
                 .frame(minHeight: 52)
                 .card()
 
-                Text("Logs every rep for whoever is fielding: an out unless you call safe. Defensive Analytics on the home screen shows GROP (Ghost Runner Out %) for each team level and each player, with Routine, Pressure and Hair on fire kept separate. For private training, add a player under Defensive Analytics → Players and pick them under \u{201C}Training for\u{201D}. Turn off to use the app exactly as before.")
+                Text("Logs every rep for whoever is fielding: an out unless you call safe. Defensive Analytics on the home screen shows GROP (Ghost Runner Out %) for each team level and each player, with Routine, Pressure and Hair on fire kept separate. Add your teams (name, sport, age group) under Defensive Analytics → Teams, and players for private training under Players; pick one under \u{201C}Training for\u{201D} on the training screen. Turn off to use the app exactly as before.")
                     .font(.footnote)
                     .foregroundStyle(Theme.label)
                     .padding(.horizontal, 16)

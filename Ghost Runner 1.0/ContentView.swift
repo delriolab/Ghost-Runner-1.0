@@ -36,6 +36,8 @@ struct ContentView: View {
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
     /// Private training: "" for the team, or a player profile's id
     @AppStorage("proProfile") private var profileRaw = ""
+    /// Who reps are for: "team:<id>", "player:<id>", or "" (a team with no name yet, listed by level)
+    @AppStorage("proTrainingFor") private var trainingRaw = ""
     /// Delivery + Pop's own fielder (the catcher to start), so it never replaces the called position
     @AppStorage("proStealFielder") private var stealFielderRaw = Fielder.position(.catcher).rawValue
     /// The play called ("backhand", a double play); sticks like the fielder. Home to 1st only.
@@ -97,6 +99,8 @@ struct ContentView: View {
         .onChange(of: path) { _, newPath in
             if let sport = newPath.last {
                 savedSport = sport.rawValue
+                // The team being trained sets the age group (and so the ghost runner times)
+                if proEnabled, currentTeamID != nil { pickTraining(currentTraining) }
             } else if paused {
                 // Back on sport selection: never leave the timer paused
                 paused = false
@@ -110,6 +114,11 @@ struct ContentView: View {
         .onChange(of: softballDrill) { resetTagUp() }
         .onAppear {
             voice.onCommand = handleVoice
+            // The build with player profiles saved just the player's id
+            if !profileRaw.isEmpty, trainingRaw.isEmpty {
+                trainingRaw = "player:" + profileRaw
+                profileRaw = ""
+            }
             // The build before play types saved double plays as the fielder
             if fielderRaw.hasPrefix(Fielder.legacyDoublePlayPrefix) {
                 playTypeRaw = PlayType.doublePlay.rawValue
@@ -316,6 +325,7 @@ struct ContentView: View {
             fielder: saved.playerID == nil ? saved : .team,
             playType: currentPlayType,
             profileID: currentProfileID,
+            teamID: currentTeamID,
             players: ProStore.shared.players(),
             sport: sport,
             category: category(for: sport),
@@ -368,7 +378,7 @@ struct ContentView: View {
         return false
     }
 
-    /// The coach named the fielder: they stay the pick, and get credit for the open rep
+    /// The play called last; it sticks until another is called
     private var currentPlayType: PlayType { PlayType(rawValue: playTypeRaw) ?? .standard }
 
     /// Play types are called in Home to 1st only
@@ -376,16 +386,38 @@ struct ContentView: View {
         path.last.map { drill(for: $0) == PlayType.drill } ?? false
     }
 
-    /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
-    /// The player profile being trained, if it still exists; nil for the team
-    private var currentProfileID: UUID? {
-        guard let id = UUID(uuidString: profileRaw) else { return nil }
-        return ProStore.shared.players().contains { $0.id == id } ? id : nil
+    /// Who reps are for on this sport's screen: its named teams, then players. A plain "Team" (reps
+    /// listed by level) only shows while the sport has no named team.
+    private var trainingOptions: [TrainingOption] {
+        guard let sport = path.last else { return [] }
+        let teams = ProStore.shared.teams().filter { $0.sportRaw == sport.rawValue }
+        let players = ProStore.shared.players()
+        return (teams.isEmpty ? [TrainingOption(id: "", title: "Team")] : [])
+            + teams.map { TrainingOption(id: "team:\($0.id.uuidString)", title: $0.name) }
+            + players.map { TrainingOption(id: "player:\($0.id.uuidString)", title: $0.name) }
     }
 
-    private var trainingOptions: [TrainingOption] {
-        [TrainingOption(id: "", title: "Team")]
-            + ProStore.shared.players().map { TrainingOption(id: $0.id.uuidString, title: $0.name) }
+    /// The pick, if it's still a choice here; otherwise the first choice (a team)
+    private var currentTraining: String {
+        let options = trainingOptions
+        return options.contains { $0.id == trainingRaw } ? trainingRaw : options.first?.id ?? ""
+    }
+
+    private var currentProfileID: UUID? {
+        currentTraining.hasPrefix("player:") ? UUID(uuidString: String(currentTraining.dropFirst(7))) : nil
+    }
+
+    private var currentTeamID: UUID? {
+        currentTraining.hasPrefix("team:") ? UUID(uuidString: String(currentTraining.dropFirst(5))) : nil
+    }
+
+    /// Picking a team also sets its age group, so its reps can't land under the wrong level
+    private func pickTraining(_ id: String) {
+        trainingRaw = id
+        guard let sport = path.last, let teamID = currentTeamID,
+              let team = ProStore.shared.teams().first(where: { $0.id == teamID }),
+              StandardTimes.table(for: sport).categories.contains(team.category) else { return }
+        categoryBinding(for: sport).wrappedValue = team.category
     }
 
     private var fieldingKind: DrillFielding.Kind {
@@ -406,6 +438,7 @@ struct ContentView: View {
         fieldingKind == .outfield ? [.outfield] : [.team] + Position.allCases.map(Fielder.position)
     }
 
+    /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
     private func setCall(fielder: Fielder, playType: PlayType) {
         // Each kind of drill keeps its own fielder; the outfield drills are always the outfield
         let fielder = fieldingKind == .outfield ? Fielder.outfield : fielder
@@ -422,7 +455,7 @@ struct ContentView: View {
 
     private var proTraining: ProTraining {
         ProTraining(
-            trainingFor: Binding(get: { currentProfileID?.uuidString ?? "" }, set: { profileRaw = $0 }),
+            trainingFor: Binding(get: { currentTraining }, set: pickTraining),
             trainingOptions: trainingOptions,
             fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
             fielderOptions: fielderOptions,
