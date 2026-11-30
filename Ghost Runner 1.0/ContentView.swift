@@ -99,8 +99,8 @@ struct ContentView: View {
         .onChange(of: path) { _, newPath in
             if let sport = newPath.last {
                 savedSport = sport.rawValue
-                // The team being trained sets the age group (and so the ghost runner times)
-                if proEnabled, currentTeamID != nil { pickTraining(currentTraining) }
+                // The team or player being trained sets the age group (and so the ghost runner times)
+                if proEnabled, levelOfCurrentTraining != nil { pickTraining(currentTraining) }
             } else if paused {
                 // Back on sport selection: never leave the timer paused
                 paused = false
@@ -391,7 +391,8 @@ struct ContentView: View {
     private var trainingOptions: [TrainingOption] {
         guard let sport = path.last else { return [] }
         let teams = ProStore.shared.teams().filter { $0.sportRaw == sport.rawValue }
-        let players = ProStore.shared.players()
+        // Players of this sport, and any not given a level yet
+        let players = ProStore.shared.players().filter { $0.sportRaw.isEmpty || $0.sportRaw == sport.rawValue }
         return (teams.isEmpty ? [TrainingOption(id: "", title: "Team")] : [])
             + teams.map { TrainingOption(id: "team:\($0.id.uuidString)", title: $0.name) }
             + players.map { TrainingOption(id: "player:\($0.id.uuidString)", title: $0.name) }
@@ -411,13 +412,24 @@ struct ContentView: View {
         currentTraining.hasPrefix("team:") ? UUID(uuidString: String(currentTraining.dropFirst(5))) : nil
     }
 
-    /// Picking a team also sets its age group, so its reps can't land under the wrong level
+    /// Picking a team or player also sets their age group, so the drills match their level
     private func pickTraining(_ id: String) {
         trainingRaw = id
-        guard let sport = path.last, let teamID = currentTeamID,
-              let team = ProStore.shared.teams().first(where: { $0.id == teamID }),
-              StandardTimes.table(for: sport).categories.contains(team.category) else { return }
-        categoryBinding(for: sport).wrappedValue = team.category
+        guard let sport = path.last, let level = levelOfCurrentTraining,
+              StandardTimes.table(for: sport).categories.contains(level) else { return }
+        categoryBinding(for: sport).wrappedValue = level
+    }
+
+    /// The age group of the team or player being trained; nil for a plain "Team" or a player without one
+    private var levelOfCurrentTraining: String? {
+        if let id = currentTeamID {
+            return ProStore.shared.teams().first { $0.id == id }?.category
+        }
+        if let id = currentProfileID, let player = ProStore.shared.players().first(where: { $0.id == id }),
+           !player.category.isEmpty {
+            return player.category
+        }
+        return nil
     }
 
     private var fieldingKind: DrillFielding.Kind {

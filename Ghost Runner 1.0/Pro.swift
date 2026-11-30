@@ -171,11 +171,25 @@ final class Player {
     /// Main position (Position raw value), optional
     var positionRaw: String = ""
     var createdAt: Date = Date()
+    /// The player's sport and age group; picking the player sets the drills to this level.
+    /// Empty for players added before levels.
+    var sportRaw: String = ""
+    var category: String = ""
 
-    init(name: String, number: String = "", position: Position? = nil) {
+    init(name: String, number: String = "", position: Position? = nil, sport: Sport? = nil, category: String = "") {
         self.name = name
         self.number = number
         self.positionRaw = position?.rawValue ?? ""
+        self.sportRaw = sport?.rawValue ?? ""
+        self.category = category
+    }
+
+    var sport: Sport? { Sport(rawValue: sportRaw) }
+
+    /// "Baseball · 13U (54/80)", or nil before a level is set
+    var levelTitle: String? {
+        guard let sport, !category.isEmpty else { return nil }
+        return "\(sport.title) · \(category)"
     }
 
     var position: Position? {
@@ -292,6 +306,37 @@ enum DrillFielding {
         if outfieldDrills.contains(drill) { return .outfield }
         if drill == RepBreakdown.stealDrill { return .stealing }
         return .called
+    }
+}
+
+/// Guesses a team's age group from its name ("SC Heat 9U" → 9U–10U), so a new team doesn't start
+/// on the default level
+enum LevelGuess {
+    static func category(from name: String, sport: Sport) -> String? {
+        let categories = StandardTimes.table(for: sport).categories
+        let lower = name.lowercased()
+        // "9U", "12u", "14 U"
+        if let match = lower.firstMatch(of: /(\d{1,2})\s*u\b/), let age = Int(match.1) {
+            return categories.first { ages(in: $0).contains(age) }
+        }
+        let words = Set(lower.split { !$0.isLetter }.map(String.init))
+        let keywords: [(Set<String>, String)] = [
+            (["frosh", "freshman", "freshmen"], "Frosh"),
+            (["hs", "varsity", "jv", "high"], "High school"),
+            (["college", "collegiate", "pro", "elite"], "College"),
+        ]
+        for (keys, prefix) in keywords where !keys.isDisjoint(with: words) {
+            if let found = categories.first(where: { $0.hasPrefix(prefix) }) { return found }
+        }
+        return nil
+    }
+
+    /// The ages a level covers: "9U–10U (46/65)" → 9...10, "13U (54/80)" → 13...13
+    static func ages(in category: String) -> ClosedRange<Int> {
+        let numbers = category.matches(of: /(\d{1,2})U/).compactMap { Int($0.1) }
+        // A level without ages (High school, Frosh) matches no age
+        guard let low = numbers.min(), let high = numbers.max() else { return 99...99 }
+        return low...high
     }
 }
 

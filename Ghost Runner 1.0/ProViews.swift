@@ -162,7 +162,7 @@ struct RepHistoryView: View {
     @State private var confirmingTeamDelete = false
     @State private var group: Group = .teams
     @State private var openScope: RepScope?
-    @State private var addingPlayer = false
+    @State private var playerEdit: PlayerEditor.Mode?
     @State private var deleting: Player?
     @State private var confirmingDelete = false
 
@@ -197,8 +197,8 @@ struct RepHistoryView: View {
             // Pushed screens don't always inherit the store, so hand it over
             ScopeHistoryView(scope: scope).modelContainer(context.container)
         }
-        .sheet(isPresented: $addingPlayer) {
-            ProfileEditor().modelContainer(context.container)
+        .sheet(item: $playerEdit) { mode in
+            PlayerEditor(mode: mode).modelContainer(context.container)
         }
         .sheet(item: $teamEdit) { mode in
             TeamEditor(mode: mode).modelContainer(context.container)
@@ -246,7 +246,7 @@ struct RepHistoryView: View {
                         deletingTeam = team
                         confirmingTeamDelete = true
                     }
-                    Button("Rename") { teamEdit = .rename(team) }
+                    Button("Edit") { teamEdit = .rename(team) }
                         .tint(Theme.chartEarlier)
                 }
                 .listRowBackground(Theme.card)
@@ -279,7 +279,7 @@ struct RepHistoryView: View {
 
     @ViewBuilder private var playerList: some View {
         Section {
-            Button { addingPlayer = true } label: {
+            Button { playerEdit = .add } label: {
                 Label("Add player", systemImage: "plus.circle.fill")
                     .font(.headline)
                     .foregroundStyle(Theme.accent)
@@ -295,8 +295,8 @@ struct RepHistoryView: View {
                 let reps = playerReps.filter { $0.profileID == player.id }
                 Button { openScope = .player(id: player.id, name: player.name) } label: {
                     SummaryRow(title: player.name,
-                               detail: reps.first.map { "Last training \($0.date.formatted(.dateTime.month().day())) · \(repCount(reps.count))" }
-                                   ?? "No reps yet",
+                               detail: (player.levelTitle.map { $0 + " · " } ?? "No level yet · ")
+                                   + (reps.first.map { "Last training \($0.date.formatted(.dateTime.month().day()))" } ?? "No reps yet"),
                                byIntensity: RepBreakdown.gropByIntensity(reps))
                 }
                 .swipeActions {
@@ -304,6 +304,8 @@ struct RepHistoryView: View {
                         deleting = player
                         confirmingDelete = true
                     }
+                    Button("Edit") { playerEdit = .edit(player) }
+                        .tint(Theme.chartEarlier)
                 }
                 .listRowBackground(Theme.card)
             }
@@ -351,12 +353,20 @@ struct TeamEditor: View {
     @State private var name = ""
     @State private var sport = Sport.baseball
     @State private var category = ""
+    /// Once the coach picks the age group, typing the name stops changing it
+    @State private var levelTouched = false
     @FocusState private var focused: Bool
 
     private var categories: [String] { StandardTimes.table(for: sport).categories }
 
-    /// Sport and age group are only picked for a new team
-    private var picksLevel: Bool { if case .add = mode { return true } else { return false } }
+    /// Sport is picked for a new team; the age group for a new or edited team
+    private var picksSport: Bool { if case .add = mode { return true } else { return false } }
+    private var picksLevel: Bool {
+        switch mode {
+        case .add, .rename: true
+        case .nameLevel: false
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -374,10 +384,15 @@ struct TeamEditor: View {
 
                 if picksLevel {
                     Section {
-                        Picker("Sport", selection: $sport) {
-                            ForEach(Sport.allCases) { Text($0.title).tag($0) }
+                        if picksSport {
+                            Picker("Sport", selection: $sport) {
+                                ForEach(Sport.allCases) { Text($0.title).tag($0) }
+                            }
+                        } else {
+                            LabeledContent("Sport", value: sport.title)
                         }
-                        Picker("Age group", selection: $category) {
+                        Picker("Age group", selection: Binding(get: { category },
+                                                           set: { category = $0; levelTouched = true })) {
                             ForEach(categories, id: \.self) { Text($0).tag($0) }
                         }
                     } footer: {
@@ -404,6 +419,12 @@ struct TeamEditor: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            // "SC Heat 9U" → 9U–10U, as it's typed
+            .onChange(of: name) {
+                guard picksSport, !levelTouched,
+                      let guess = LevelGuess.category(from: name, sport: sport) else { return }
+                category = guess
+            }
             .onChange(of: sport) {
                 if !categories.contains(category) { category = StandardTimes.table(for: sport).defaultCategory }
             }
@@ -416,7 +437,7 @@ struct TeamEditor: View {
     private var title: String {
         switch mode {
         case .add: "Add Team"
-        case .rename: "Rename Team"
+        case .rename: "Edit Team"
         case .nameLevel: "Name This Team"
         }
     }
@@ -427,6 +448,9 @@ struct TeamEditor: View {
             category = StandardTimes.table(for: sport).defaultCategory
         case .rename(let team):
             name = team.name
+            sport = team.sport
+            category = StandardTimes.table(for: sport).categories.contains(team.category)
+                ? team.category : StandardTimes.table(for: sport).defaultCategory
         case .nameLevel:
             break
         }
@@ -442,6 +466,7 @@ struct TeamEditor: View {
             try? context.save()
         case .rename(let team):
             team.name = trimmed
+            team.category = category
             try? context.save()
         case .nameLevel(let level):
             ProStore.shared.name(level, as: trimmed)
@@ -450,12 +475,31 @@ struct TeamEditor: View {
     }
 }
 
-/// Add a player profile for private training: just a name
-private struct ProfileEditor: View {
+/// Add a player profile for private training, or edit one: name, sport and age group
+struct PlayerEditor: View {
+    enum Mode: Identifiable {
+        case add
+        case edit(Player)
+
+        var id: String {
+            switch self {
+            case .add: "add"
+            case .edit(let player): player.id.uuidString
+            }
+        }
+    }
+
+    let mode: Mode
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var sport = Sport.baseball
+    @State private var category = ""
+    /// Once the coach picks the age group, typing the name stops changing it
+    @State private var levelTouched = false
     @FocusState private var focused: Bool
+
+    private var categories: [String] { StandardTimes.table(for: sport).categories }
 
     var body: some View {
         NavigationStack {
@@ -464,16 +508,24 @@ private struct ProfileEditor: View {
                     TextField("Player name", text: $name)
                         .textInputAutocapitalization(.words)
                         .focused($focused)
-                        .submitLabel(.done)
-                        .onSubmit(save)
+                }
+                .listRowBackground(Theme.card)
+                Section {
+                    Picker("Sport", selection: $sport) {
+                        ForEach(Sport.allCases) { Text($0.title).tag($0) }
+                    }
+                    Picker("Age group", selection: Binding(get: { category },
+                                                           set: { category = $0; levelTouched = true })) {
+                        ForEach(categories, id: \.self) { Text($0).tag($0) }
+                    }
                 } footer: {
-                    Text("Pick this player under \u{201C}Training for\u{201D} on the training screen to log private training.")
+                    Text("Picking this player under \u{201C}Training for\u{201D} sets the drills to this age group.")
                 }
                 .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Add Player")
+            .navigationTitle(isAdding ? "Add Player" : "Edit Player")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -484,16 +536,46 @@ private struct ProfileEditor: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .onAppear { focused = true }
+            // "SC Heat 9U" → 9U–10U, as it's typed
+            .onChange(of: name) {
+                guard isAdding, !levelTouched,
+                      let guess = LevelGuess.category(from: name, sport: sport) else { return }
+                category = guess
+            }
+            .onChange(of: sport) {
+                if !categories.contains(category) { category = StandardTimes.table(for: sport).defaultCategory }
+            }
+            .onAppear(perform: start)
         }
         .preferredColorScheme(.dark)
         .tint(Theme.text)
     }
 
+    private var isAdding: Bool { if case .add = mode { return true } else { return false } }
+
+    private func start() {
+        if case .edit(let player) = mode {
+            name = player.name
+            sport = player.sport ?? .baseball
+            category = StandardTimes.table(for: sport).categories.contains(player.category)
+                ? player.category : StandardTimes.table(for: sport).defaultCategory
+        } else {
+            category = StandardTimes.table(for: sport).defaultCategory
+            focused = true
+        }
+    }
+
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        context.insert(Player(name: trimmed))
+        switch mode {
+        case .add:
+            context.insert(Player(name: trimmed, sport: sport, category: category))
+        case .edit(let player):
+            player.name = trimmed
+            player.sportRaw = sport.rawValue
+            player.category = category
+        }
         try? context.save()
         dismiss()
     }

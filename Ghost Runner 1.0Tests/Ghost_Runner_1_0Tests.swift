@@ -1482,3 +1482,36 @@ struct NamedTeamTests {
         #expect(scope.gropLabel == "TEAM GROP")
     }
 }
+
+struct PlayerLevelTests {
+    @Test func playersCarryALevel() {
+        let jake = Player(name: "Jake", sport: .softball, category: "13U–14U")
+        #expect(jake.sport == .softball)
+        #expect(jake.levelTitle == "Softball · 13U–14U")
+        #expect(Player(name: "Old").levelTitle == nil)            // added before levels
+    }
+}
+
+struct LevelGuessTests {
+    @Test func agesInTheName() {
+        #expect(LevelGuess.category(from: "SC Heat 9U", sport: .baseball) == "9U–10U (46/65)")
+        #expect(LevelGuess.category(from: "Storm 12u", sport: .baseball) == "11U–12U (50/70)")
+        #expect(LevelGuess.category(from: "Tigers 13U", sport: .baseball) == "13U (54/80)")
+        #expect(LevelGuess.category(from: "Lady Hawks 14U", sport: .softball) == "13U–14U")
+        #expect(LevelGuess.category(from: "Heat 9U", sport: .softball) == "8U–10U")
+        #expect(LevelGuess.category(from: "Mudcats 7 U", sport: .baseball) == "7U–8U (40/60)")
+    }
+
+    @Test func wordsInTheName() {
+        #expect(LevelGuess.category(from: "Central JV", sport: .baseball) == "High school (60/90)")
+        #expect(LevelGuess.category(from: "Central Varsity", sport: .softball) == "High school")
+        #expect(LevelGuess.category(from: "Eagles Frosh", sport: .baseball) == "Frosh (60/90)")
+        #expect(LevelGuess.category(from: "State College", sport: .baseball) == "College/pro (60/90)")
+    }
+
+    @Test func noGuess() {
+        #expect(LevelGuess.category(from: "SC Heat", sport: .baseball) == nil)
+        #expect(LevelGuess.category(from: "Heat 25U", sport: .baseball) == nil)
+        #expect(LevelGuess.category(from: "Eagles Frosh", sport: .softball) == nil)   // softball has no Frosh
+    }
+}
