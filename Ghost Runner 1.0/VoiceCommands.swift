@@ -125,7 +125,7 @@ enum VoiceCommandParser {
     static func vocabulary(roster: [RosterName]) -> [String] {
         ["safe", "out", "error", "undo", "skip", "bad hop", "bad fungo", "no rep", "do over", "routine", "pressure", "hair on fire", "tag up", "home to first", "delivery and pop", "coming down",
          "stealing second", "get em at home", "going four", "turn two", "turning two", "roll it", "let's get two", "double play", "on the run", "backhand",
-         "make it a backhand", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
+         "make it a backhand", "one hand", "one hander", "straight up", "Ghost Runner pause", "Ghost Runner resume"]
             + (1...9).map(String.init)
             + positionWords.map(\.phrase)
             + roster.map(\.name)
@@ -206,6 +206,11 @@ enum VoiceCommandParser {
         (.backhand, [
             ["make", "it", "a", "backhand"], ["make", "it", "a", "back", "hand"], ["make", "it", "backhand"],
             ["backhand"], ["back", "hand"], ["backhanded"], ["backhands"],
+        ]),
+        (.oneHand, [
+            ["make", "it", "a", "one", "hander"], ["one", "handed"], ["one", "hand"], ["one", "hander"],
+            ["onehanded"], ["onehand"], ["onehander"], ["1", "handed"], ["1", "hand"], ["1", "hander"],
+            ["won", "hand"], ["won", "handed"],
         ]),
         (.onTheRun, [
             ["on", "the", "run"], ["on", "a", "run"], ["on", "the", "rum"], ["on", "the", "move"],

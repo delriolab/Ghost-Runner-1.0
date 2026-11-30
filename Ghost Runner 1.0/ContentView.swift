@@ -34,6 +34,8 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
+    /// Private training: "" for the team, or a player profile's id
+    @AppStorage("proProfile") private var profileRaw = ""
     /// Delivery + Pop's own fielder (the catcher to start), so it never replaces the called position
     @AppStorage("proStealFielder") private var stealFielderRaw = Fielder.position(.catcher).rawValue
     /// The play called ("backhand", a double play); sticks like the fielder. Home to 1st only.
@@ -313,6 +315,7 @@ struct ContentView: View {
         let pending = PendingRep(
             fielder: saved.playerID == nil ? saved : .team,
             playType: currentPlayType,
+            profileID: currentProfileID,
             players: ProStore.shared.players(),
             sport: sport,
             category: category(for: sport),
@@ -374,6 +377,17 @@ struct ContentView: View {
     }
 
     /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
+    /// The player profile being trained, if it still exists; nil for the team
+    private var currentProfileID: UUID? {
+        guard let id = UUID(uuidString: profileRaw) else { return nil }
+        return ProStore.shared.players().contains { $0.id == id } ? id : nil
+    }
+
+    private var trainingOptions: [TrainingOption] {
+        [TrainingOption(id: "", title: "Team")]
+            + ProStore.shared.players().map { TrainingOption(id: $0.id.uuidString, title: $0.name) }
+    }
+
     private var fieldingKind: DrillFielding.Kind {
         DrillFielding.kind(for: path.last.map { drill(for: $0) } ?? "")
     }
@@ -408,6 +422,8 @@ struct ContentView: View {
 
     private var proTraining: ProTraining {
         ProTraining(
+            trainingFor: Binding(get: { currentProfileID?.uuidString ?? "" }, set: { profileRaw = $0 }),
+            trainingOptions: trainingOptions,
             fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
             fielderOptions: fielderOptions,
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,

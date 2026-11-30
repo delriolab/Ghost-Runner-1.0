@@ -1165,9 +1165,9 @@ struct TeamLevelTests {
         let levels = RepBreakdown.levels(reps)
         #expect(levels.count == 3)
         let thirteen = levels.first { $0.level.category == "13U (54/80)" }
-        #expect(thirteen?.grop.rateText == ".500")
+        #expect(thirteen?.byIntensity.first?.grop.rateText == ".500")
         let high = levels.first { $0.level.category == "High school (60/90)" }
-        #expect(high?.grop.rateText == "1.000")
+        #expect(high?.byIntensity.first?.grop.rateText == "1.000")
         #expect(high?.reps == 2)
         #expect(levels.last?.level.title == "Softball · High school")        // practiced longest ago
     }
@@ -1349,5 +1349,84 @@ struct DrillFieldingTests {
         let rep = Rep(p, outcome: .safe)
         #expect(rep.fielderLabel == "Outfield")
         #expect(!RepBreakdown.countsForGROP(rep))
+    }
+}
+
+struct IntensityBucketTests {
+    private func rep(_ intensity: Intensity, _ outcome: RepOutcome, custom: Bool = false) -> Rep {
+        Rep(PendingRep(fielder: .position(.shortstop), players: [], sport: .baseball, category: "13U (54/80)",
+                       drill: "Home to 1st", intensity: intensity, runnerTime: 4.4, usedCustomTime: custom),
+            outcome: outcome)
+    }
+
+    @Test func eachIntensityHasItsOwnGROP() {
+        let reps = [rep(.routine, .out), rep(.routine, .out), rep(.routine, .out), rep(.routine, .safe),
+                    rep(.hairOnFire, .safe), rep(.hairOnFire, .safe), rep(.hairOnFire, .out),
+                    rep(.pressure, .out, custom: true)]
+        let rows = RepBreakdown.gropByIntensity(reps)
+        #expect(rows.map(\.bucket) == [.routine, .hairOnFire, .custom])
+        #expect(rows[0].grop.rateText == ".750")                 // Hair on fire doesn't pull Routine down
+        #expect(rows[1].grop.rateText == ".333")
+        #expect(rows[2].grop.reps == 1)                          // a custom time is its own bucket
+        #expect(RepBreakdown.buckets(reps) == [.routine, .hairOnFire, .custom])
+    }
+
+    @Test func bucketFollowsTheIntensityButton() {
+        #expect(rep(.pressure, .out).bucket == .pressure)
+        #expect(rep(.pressure, .out, custom: true).bucket == .custom)
+    }
+}
+
+@MainActor
+struct PlayerProfileTests {
+    private func pending(_ profile: UUID?, _ category: String = "13U (54/80)") -> PendingRep {
+        PendingRep(fielder: .position(.shortstop), profileID: profile, players: [], sport: .baseball,
+                   category: category, drill: "Home to 1st", intensity: .routine, runnerTime: 4.4,
+                   usedCustomTime: false)
+    }
+
+    @Test func privateTrainingStaysOutOfTeamStats() throws {
+        let store = ProStore(inMemory: true)
+        let context = try #require(store.container?.mainContext)
+        let jake = Player(name: "Jake")
+        context.insert(jake)
+        store.record(pending(nil), outcome: .out)
+        store.record(pending(nil), outcome: .safe)
+        store.record(pending(jake.id), outcome: .out)
+        store.record(pending(jake.id, "High school (60/90)"), outcome: .out)
+
+        let level = TeamLevel(sportRaw: "baseball", category: "13U (54/80)")
+        let team = try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.team(level).filter))
+        #expect(team.count == 2)                                   // Jake's rep at 13U isn't the team's
+        let player = try context.fetch(FetchDescriptor<Rep>(predicate: RepScope.player(id: jake.id, name: "Jake").filter))
+        #expect(player.count == 2)                                 // across levels
+        #expect(player.allSatisfy { $0.profileID == jake.id })
+    }
+
+    @Test func profileCarriesWhenCrediting() {
+        let id = UUID()
+        let credited = pending(id).crediting(.position(.third), playType: .backhand, players: [])
+        #expect(credited.profileID == id)
+    }
+
+    @Test func scopeTitles() {
+        #expect(RepScope.player(id: UUID(), name: "Jake").title == "Jake")
+        #expect(RepScope.player(id: UUID(), name: "Jake").gropLabel == "GROP")
+        #expect(RepScope.team(TeamLevel(sportRaw: "baseball", category: "13U (54/80)")).gropLabel == "TEAM GROP")
+    }
+}
+
+struct OneHandTests {
+    private func parse(_ text: String) -> VoiceCommand? { VoiceCommandParser.parse(text) }
+
+    @Test func oneHandCalls() {
+        for said in ["one hand", "One handed", "one hander", "make it a one hander", "let's make it a one hander",
+                     "1 handed", "won hand"] {
+            #expect(parse(said)?.playType == .oneHand, "\(said)")
+        }
+        #expect(parse("one hand, short")?.fielder == .position(.shortstop))
+        #expect(parse("one hand")?.fielder == nil)                // not the pitcher
+        #expect(PlayType.oneHand.title == "One hand")
+        #expect(PlayType.oneHand.allowed(for: .center))
     }
 }

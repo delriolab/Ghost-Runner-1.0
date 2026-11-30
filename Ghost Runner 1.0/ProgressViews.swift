@@ -2,24 +2,27 @@ import SwiftUI
 import SwiftData
 import Charts
 
-/// A team level's progress: GROP over a date range with its change, GROP by practice as a line, and
-/// two practices compared position by position (or play type by play type)
+/// A team's or player's progress at one intensity: GROP over a date range with its change, GROP by
+/// practice as a line, and two practices compared position by position (or play type by play type)
 struct TeamProgressView: View {
-    let level: TeamLevel
-    @Query private var allReps: [Rep]
+    let scope: RepScope
+    @Query private var scopeReps: [Rep]
     @State private var range = TeamProgress.Range.days30
+    @State private var bucket: IntensityBucket?
     @State private var selectedDate: Date?
     @State private var grouping = TeamProgress.Grouping.position
     @State private var fromDay: Date?
     @State private var toDay: Date?
 
-    init(level: TeamLevel) {
-        self.level = level
-        let sport = level.sportRaw
-        let category = level.category
-        _allReps = Query(filter: #Predicate<Rep> { $0.sportRaw == sport && $0.category == category },
-                         sort: \Rep.date)
+    init(scope: RepScope) {
+        self.scope = scope
+        _scopeReps = Query(filter: scope.filter, sort: \Rep.date)
     }
+
+    private var available: [IntensityBucket] { RepBreakdown.buckets(scopeReps) }
+    private var shown: IntensityBucket { bucket.flatMap { available.contains($0) ? $0 : nil } ?? available.first ?? .routine }
+    /// Every rep at the intensity shown; intensities are never blended
+    private var allReps: [Rep] { scopeReps.filter { $0.bucket == shown } }
 
     private var reps: [Rep] { TeamProgress.inRange(allReps, range) }
     private var points: [TeamProgress.Point] { TeamProgress.trend(reps) }
@@ -34,6 +37,7 @@ struct TeamProgressView: View {
                     ForEach(TeamProgress.Range.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                IntensityPicker(available: available, selection: Binding(get: { shown }, set: { bucket = $0 }))
 
                 if reps.isEmpty {
                     Text(range == .all ? "No reps logged for this team yet."
@@ -56,6 +60,7 @@ struct TeamProgressView: View {
         .navigationTitle("Progress")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: range) { resetCompare() }
+        .onChange(of: shown) { resetCompare() }
         .onAppear(perform: resetCompare)
     }
 
@@ -72,11 +77,11 @@ struct TeamProgressView: View {
         let grop = RepBreakdown.gropTally(reps)
         let change = TeamProgress.change(allReps, range: range)
         return VStack(spacing: 6) {
-            Text(level.title)
+            Text(scope.title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.bottom, 2)
-            Text(range == .all ? "GROP · ALL PRACTICES" : "GROP · LAST \(range.rawValue.uppercased())")
+            Text("GROP · \(shown.title.uppercased()) · " + (range == .all ? "ALL PRACTICES" : "LAST \(range.rawValue.uppercased())"))
                 .font(.caption.weight(.bold))
                 .tracking(1.5)
                 .foregroundStyle(Theme.label)

@@ -4,7 +4,18 @@ import SwiftData
 // MARK: - Training screen pieces
 
 /// What the training screen needs for Pro; nil in the free app
+/// "Team" or a player profile, for the Training for row
+struct TrainingOption: Identifiable, Equatable {
+    /// "" for the team, else the player's id
+    let id: String
+    let title: String
+}
+
 struct ProTraining {
+    /// Who the reps are for: "" (team) or a player profile's id
+    var trainingFor: Binding<String>
+    /// Team first, then the player profiles; the row only shows once there's a player
+    var trainingOptions: [TrainingOption]
     var fielder: Binding<String>
     /// Who can be picked in this drill (only "Outfield" in the outfield drills)
     var fielderOptions: [Fielder]
@@ -36,6 +47,8 @@ struct VoiceDisplay: Equatable {
 
 /// "Fielding: 6 · Shortstop" and, in Home to 1st, "Play: Backhand" (player names are on hold for now)
 struct FielderCard: View {
+    var trainingFor: Binding<String>? = nil
+    var trainingOptions: [TrainingOption] = []
     @Binding var fielder: String
     let options: [Fielder]
     var playType: Binding<String>?
@@ -63,6 +76,18 @@ struct FielderCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let trainingFor, trainingOptions.count > 1 {
+                PickerRow(label: "Training for", options: trainingOptions.map(\.title), selection: Binding(
+                    get: { trainingOptions.first { $0.id == trainingFor.wrappedValue }?.title ?? "Team" },
+                    set: { title in
+                        trainingFor.wrappedValue = trainingOptions.first { $0.title == title }?.id ?? ""
+                    }
+                ))
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(height: 0.5)
+                    .padding(.leading, 16)
+            }
             PickerRow(label: "Fielding", options: fielderOptions.map(\.title), selection: fielderTitle)
             if let playType {
                 Rectangle()
@@ -120,28 +145,41 @@ struct OutcomeBar: View {
 
 // MARK: - History
 
-/// Defensive Analytics: one row per team level (sport and age group), most recent first; each opens
-/// that level's practices
+/// Defensive Analytics: Teams (one row per team level) or Players (private training profiles).
+/// Each row shows GROP per intensity and opens that team's or player's practices.
 struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
-    @Query(sort: \Rep.date, order: .reverse) private var reps: [Rep]
-    @State private var openLevel: TeamLevel?
+    // One unfiltered query, split in code: two filtered live queries here redrew the screen endlessly
+    @Query(sort: \Rep.date, order: .reverse) private var allReps: [Rep]
+    private var teamReps: [Rep] { allReps.filter { $0.profileKey.isEmpty } }
+    private var playerReps: [Rep] { allReps.filter { !$0.profileKey.isEmpty } }
+    @Query(sort: \Player.createdAt) private var players: [Player]
+    @State private var group: Group = .teams
+    @State private var openScope: RepScope?
+    @State private var addingPlayer = false
+    @State private var deleting: Player?
+    @State private var confirmingDelete = false
+
+    enum Group: String, CaseIterable, Identifiable {
+        case teams = "Teams"
+        case players = "Players"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         List {
-            if reps.isEmpty {
-                Text("No reps yet. With Pro on, every rep is logged on the training screen: an out unless you call \u{201C}safe\u{201D}.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.label)
-                    .listRowBackground(Theme.card)
-            }
-            ForEach(RepBreakdown.levels(reps)) { summary in
-                Button { openLevel = summary.level } label: {
-                    SummaryRow(title: summary.level.title,
-                               detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
-                               grop: summary.grop)
+            Section {
+                Picker("Show", selection: $group) {
+                    ForEach(Group.allCases) { Text($0.rawValue).tag($0) }
                 }
-                .listRowBackground(Theme.card)
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            if group == .teams {
+                teams
+            } else {
+                playerList
             }
         }
         .scrollContentBackground(.hidden)
@@ -149,16 +187,135 @@ struct RepHistoryView: View {
         .navigationTitle("Defensive Analytics")
         .navigationBarTitleDisplayMode(.inline)
         // Opened from state rather than nested NavigationLinks, which froze the app two levels deep
-        .navigationDestination(item: $openLevel) { level in
+        .navigationDestination(item: $openScope) { scope in
             // Pushed screens don't always inherit the store, so hand it over
-            LevelHistoryView(level: level).modelContainer(context.container)
+            ScopeHistoryView(scope: scope).modelContainer(context.container)
         }
+        .sheet(isPresented: $addingPlayer) {
+            ProfileEditor().modelContainer(context.container)
+        }
+        .confirmationDialog("Delete this player?", isPresented: $confirmingDelete,
+                            titleVisibility: .visible, presenting: deleting) { player in
+            Button("Delete \(player.name) and all of \(player.name)\u{2019}s reps", role: .destructive) {
+                delete(player)
+            }
+        } message: { player in
+            Text("Team stats aren\u{2019}t affected.")
+        }
+    }
+
+    @ViewBuilder private var teams: some View {
+        if teamReps.isEmpty {
+            Text("No team reps yet. With Pro on, every rep is logged on the training screen: an out unless you call \u{201C}safe\u{201D}.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.label)
+                .listRowBackground(Theme.card)
+        }
+        ForEach(RepBreakdown.levels(teamReps)) { summary in
+            Button { openScope = .team(summary.level) } label: {
+                SummaryRow(title: summary.level.title,
+                           detail: "Last practice \(summary.lastPractice.formatted(.dateTime.month().day())) · \(repCount(summary.reps))",
+                           byIntensity: summary.byIntensity)
+            }
+            .listRowBackground(Theme.card)
+        }
+    }
+
+    @ViewBuilder private var playerList: some View {
+        Section {
+            Button { addingPlayer = true } label: {
+                Label("Add player", systemImage: "plus.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(Theme.accent)
+            }
+            .listRowBackground(Theme.card)
+            if players.isEmpty {
+                Text("Players are for private training, by a coach or a parent. Pick the player under \u{201C}Training for\u{201D} on the training screen, and those reps go to the player instead of the team.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.label)
+                    .listRowBackground(Theme.card)
+            }
+            ForEach(players) { player in
+                let reps = playerReps.filter { $0.profileID == player.id }
+                Button { openScope = .player(id: player.id, name: player.name) } label: {
+                    SummaryRow(title: player.name,
+                               detail: reps.first.map { "Last training \($0.date.formatted(.dateTime.month().day())) · \(repCount(reps.count))" }
+                                   ?? "No reps yet",
+                               byIntensity: RepBreakdown.gropByIntensity(reps))
+                }
+                .swipeActions {
+                    Button("Delete", role: .destructive) {
+                        deleting = player
+                        confirmingDelete = true
+                    }
+                }
+                .listRowBackground(Theme.card)
+            }
+        }
+    }
+
+    private func delete(_ player: Player) {
+        let key = player.id.uuidString
+        let reps = (try? context.fetch(FetchDescriptor<Rep>(predicate: #Predicate { $0.profileKey == key }))) ?? []
+        reps.forEach(context.delete)
+        context.delete(player)
+        try? context.save()
+        deleting = nil
     }
 }
 
-/// One level's practices: its overall GROP on top, then one row per day
-struct LevelHistoryView: View {
-    let level: TeamLevel
+/// Add a player profile for private training: just a name
+private struct ProfileEditor: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Player name", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(save)
+                } footer: {
+                    Text("Pick this player under \u{201C}Training for\u{201D} on the training screen to log private training.")
+                }
+                .listRowBackground(Theme.card)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Add Player")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .preferredColorScheme(.dark)
+        .tint(Theme.text)
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        context.insert(Player(name: trimmed))
+        try? context.save()
+        dismiss()
+    }
+}
+
+/// A team's or player's practices: GROP per intensity on top, Progress, then one row per day
+struct ScopeHistoryView: View {
+    let scope: RepScope
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
     @State private var openDay: DayPick?
@@ -170,30 +327,27 @@ struct LevelHistoryView: View {
         var id: Date { day }
     }
 
-    init(level: TeamLevel) {
-        self.level = level
-        let sport = level.sportRaw
-        let category = level.category
-        _reps = Query(filter: #Predicate<Rep> { $0.sportRaw == sport && $0.category == category },
-                      sort: \Rep.date, order: .reverse)
+    init(scope: RepScope) {
+        self.scope = scope
+        _reps = Query(filter: scope.filter, sort: \Rep.date, order: .reverse)
     }
 
     var body: some View {
-        let grop = RepBreakdown.gropTally(reps)
+        let byIntensity = RepBreakdown.gropByIntensity(reps)
         List {
             Section {
-                VStack(spacing: 4) {
-                    Text("GROP · ALL PRACTICES")
+                VStack(spacing: 10) {
+                    Text(scope.gropLabel + " · ALL PRACTICES")
                         .font(.caption.weight(.bold))
                         .tracking(1.5)
                         .foregroundStyle(Theme.label)
-                    Text(grop.rateText)
-                        .font(.system(size: 56, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.text)
-                    Text("\(outCount(grop.outs)) in \(repCount(grop.reps))")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.label)
+                    if byIntensity.isEmpty {
+                        Text("No Home to 1st reps yet")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.label)
+                    } else {
+                        IntensityTiles(byIntensity: byIntensity)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -223,7 +377,7 @@ struct LevelHistoryView: View {
                 ForEach(RepBreakdown.days(reps)) { day in
                     Button { openDay = DayPick(day: day.day) } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
-                                   detail: repCount(day.reps), grop: day.grop)
+                                   detail: repCount(day.reps), byIntensity: day.byIntensity)
                     }
                     .listRowBackground(Theme.card)
                 }
@@ -234,13 +388,13 @@ struct LevelHistoryView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle(level.title)
+        .navigationTitle(scope.title)
         .navigationBarTitleDisplayMode(.inline)
         // The day report slides up as a sheet instead of a third pushed screen: going two pushes deep
         // froze the app on iPhone (but not in the simulator)
         .sheet(isPresented: $showProgress) {
             NavigationStack {
-                TeamProgressView(level: level)
+                TeamProgressView(scope: scope)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showProgress = false }
@@ -253,7 +407,7 @@ struct LevelHistoryView: View {
         }
         .sheet(item: $openDay) { pick in
             NavigationStack {
-                DayReportView(day: pick.day, level: level)
+                DayReportView(day: pick.day, scope: scope)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { openDay = nil }
@@ -273,27 +427,40 @@ func repCount(_ n: Int) -> String { n == 1 ? "1 rep" : "\(n) reps" }
 /// "1 out", "11 outs"
 func outCount(_ n: Int) -> String { n == 1 ? "1 out" : "\(n) outs" }
 
-/// "Saturday, Nov 28 / 15 reps        .733"
+/// "Saturday, Nov 28 / 15 reps", then GROP for each intensity: "Routine .850  Pressure .700"
 private struct SummaryRow: View {
     let title: String
     let detail: String
-    let grop: RepTally
+    let byIntensity: [IntensityGROP]
 
     var body: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(Theme.text)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Theme.label)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(Theme.label)
+                }
+                if !byIntensity.isEmpty {
+                    HStack(spacing: 16) {
+                        ForEach(byIntensity) { item in
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(item.bucket.title)
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.label)
+                                Text(item.grop.rateText)
+                                    .font(.subheadline.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.text)
+                            }
+                        }
+                    }
+                }
             }
             Spacer()
-            Text(grop.rateText)
-                .font(.title3.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.text)
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.label)
@@ -303,14 +470,62 @@ private struct SummaryRow: View {
     }
 }
 
-/// One practice day for one level: team GROP on top, then broken down by position, play type
-/// or drill, then every rep (swipe to delete one)
+/// GROP per intensity as tiles: "Routine / .850 / 34 of 40"
+struct IntensityTiles: View {
+    let byIntensity: [IntensityGROP]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(byIntensity) { item in
+                VStack(spacing: 2) {
+                    Text(item.bucket.title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(item.grop.rateText)
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(Theme.text)
+                    Text("\(item.grop.outs) of \(item.grop.reps)")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.label)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(Theme.cardPressed, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+}
+
+/// Picks which intensity a report shows; intensities are never blended. Only the ones used appear.
+struct IntensityPicker: View {
+    let available: [IntensityBucket]
+    @Binding var selection: IntensityBucket
+
+    var body: some View {
+        if available.count > 1 {
+            Picker("Intensity", selection: $selection) {
+                ForEach(available) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        } else if let only = available.first {
+            Text("All reps here were \(only.title.lowercased())")
+                .font(.caption)
+                .foregroundStyle(Theme.label)
+        }
+    }
+}
+
+/// One practice day for a team or player, at one intensity at a time: GROP on top, then broken down
+/// by position, play type or drill, then every rep (swipe to delete one)
 struct DayReportView: View {
     let day: Date
-    let level: TeamLevel
+    let scope: RepScope
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
     @State private var breakdown = Breakdown.position
+    @State private var bucket: IntensityBucket?
 
     enum Breakdown: String, CaseIterable, Identifiable {
         case position = "By position"
@@ -319,37 +534,46 @@ struct DayReportView: View {
         var id: String { rawValue }
     }
 
-    init(day: Date, level: TeamLevel) {
+    init(day: Date, scope: RepScope) {
         self.day = day
-        self.level = level
-        let start = day
+        self.scope = scope
         let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
-        let sport = level.sportRaw
-        let category = level.category
-        _reps = Query(filter: #Predicate<Rep> {
-            $0.date >= start && $0.date < end && $0.sportRaw == sport && $0.category == category
-        }, sort: \Rep.date, order: .reverse)
+        _reps = Query(filter: scope.filter(from: day, to: end), sort: \Rep.date, order: .reverse)
     }
 
-    private var tally: RepTally { RepBreakdown.gropTally(reps) }
+    private var available: [IntensityBucket] { RepBreakdown.buckets(reps) }
+
+    /// The intensity shown: the one picked, else the first used (Routine when there is any)
+    private var shown: IntensityBucket { bucket.flatMap { available.contains($0) ? $0 : nil } ?? available.first ?? .routine }
+
+    /// The day's reps at the intensity shown; every number on the page comes from these
+    private var scoped: [Rep] { reps.filter { $0.bucket == shown } }
+
+    private var tally: RepTally { RepBreakdown.gropTally(scoped) }
 
     private var rows: [RepBreakdown.Row] {
         switch breakdown {
-        case .position: RepBreakdown.byPosition(reps)
-        case .playType: RepBreakdown.byPlayType(reps)
-        case .drill: RepBreakdown.byDrill(reps)
+        case .position: RepBreakdown.byPosition(scoped)
+        case .playType: RepBreakdown.byPlayType(scoped)
+        case .drill: RepBreakdown.byDrill(scoped)
         }
     }
 
     var body: some View {
         List {
             Section {
+                IntensityPicker(available: available,
+                                selection: Binding(get: { shown }, set: { bucket = $0 }))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
+            Section {
                 VStack(spacing: 4) {
-                    Text(level.title)
+                    Text(scope.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
                         .padding(.bottom, 4)
-                    Text("TEAM GROP")
+                    Text("\(scope.gropLabel) · \(shown.title.uppercased())")
                         .font(.caption.weight(.bold))
                         .tracking(1.5)
                         .foregroundStyle(Theme.label)
@@ -363,13 +587,13 @@ struct DayReportView: View {
                     Text("Ghost Runner Out % · Home to 1st, not counting double plays")
                         .font(.caption)
                         .foregroundStyle(Theme.label)
-                    if let turned = RepBreakdown.doublePlays(reps) {
+                    if let turned = RepBreakdown.doublePlays(scoped) {
                         Text("Double plays \(turned.rateText) · \(turned.outs) of \(turned.reps)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                             .padding(.top, 6)
                     }
-                    if let steals = RepBreakdown.caughtStealing(reps) {
+                    if let steals = RepBreakdown.caughtStealing(scoped) {
                         Text("Caught stealing \(steals.rateText) · \(steals.outs) of \(steals.reps)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)

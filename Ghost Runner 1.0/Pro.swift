@@ -96,7 +96,7 @@ enum DoublePlay {
 /// The kind of play the coach called. Play types are called in the Home to 1st drill only;
 /// every other drill (and Home to 1st with nothing called) is a standard play.
 enum PlayType: String, CaseIterable, Identifiable {
-    case standard, onTheRun, backhand, doublePlay
+    case standard, onTheRun, backhand, oneHand, doublePlay
 
     /// The drill play types are called in
     static let drill = "Home to 1st"
@@ -108,6 +108,7 @@ enum PlayType: String, CaseIterable, Identifiable {
         case .standard: "Straight up"
         case .onTheRun: "On the run"
         case .backhand: "Backhand"
+        case .oneHand: "One hand"
         case .doublePlay: "Double play"
         }
     }
@@ -188,6 +189,9 @@ final class Rep {
     var play: String = ""
     /// PlayType raw value; empty in reps from before play types
     var playTypeRaw: String = ""
+    /// The player profile this rep was private training for: its id, or "" for team reps.
+    /// A plain string because a live query filtered on an optional field redrew the screen endlessly.
+    var profileKey: String = ""
 
     init(_ pending: PendingRep, outcome: RepOutcome, at date: Date = Date()) {
         self.date = date
@@ -196,6 +200,7 @@ final class Rep {
         self.positionRaw = pending.positionCode
         self.play = pending.play
         self.playTypeRaw = pending.playType.rawValue
+        self.profileKey = pending.profileID?.uuidString ?? ""
         self.sportRaw = pending.sport.rawValue
         self.category = pending.category
         self.drill = pending.drill
@@ -333,6 +338,8 @@ struct PendingRep: Equatable {
     /// What the rep stores: "SS", "OF" for the outfield, or empty for the whole team
     let positionCode: String
     let playType: PlayType
+    /// Private training for this player profile; nil for the team
+    let profileID: UUID?
     /// "6-4-3" for a double play; empty otherwise
     let play: String
     let sport: Sport
@@ -342,8 +349,9 @@ struct PendingRep: Equatable {
     let runnerTime: Double
     let usedCustomTime: Bool
 
-    init(fielder: Fielder, playType: PlayType = .standard, players: [Player], sport: Sport, category: String,
-         drill: String, intensity: Intensity, runnerTime: Double, usedCustomTime: Bool) {
+    init(fielder: Fielder, playType: PlayType = .standard, profileID: UUID? = nil, players: [Player], sport: Sport,
+         category: String, drill: String, intensity: Intensity, runnerTime: Double, usedCustomTime: Bool) {
+        self.profileID = profileID
         // A player who has since been deleted counts for the team
         let player = fielder.playerID.flatMap { id in players.first { $0.id == id } }
         self.fielder = player == nil && fielder.playerID != nil ? .team : fielder
@@ -371,8 +379,9 @@ struct PendingRep: Equatable {
 extension PendingRep {
     /// The same rep credited to someone else, e.g. when the coach names the fielder in the call
     func crediting(_ fielder: Fielder, playType: PlayType, players: [Player]) -> PendingRep {
-        PendingRep(fielder: fielder, playType: playType, players: players, sport: sport, category: category,
-                   drill: drill, intensity: intensity, runnerTime: runnerTime, usedCustomTime: usedCustomTime)
+        PendingRep(fielder: fielder, playType: playType, profileID: profileID, players: players, sport: sport,
+                   category: category, drill: drill, intensity: intensity, runnerTime: runnerTime,
+                   usedCustomTime: usedCustomTime)
     }
 }
 
@@ -416,6 +425,96 @@ struct RepTally: Equatable {
     }
 }
 
+/// Routine, Pressure and Hair on fire are tracked apart, so a hard Hair on fire day never pulls down
+/// the Routine baseline. Reps run on a custom time are their own bucket.
+enum IntensityBucket: String, CaseIterable, Identifiable, Hashable {
+    case routine, pressure, hairOnFire, custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .routine: "Routine"
+        case .pressure: "Pressure"
+        case .hairOnFire: "Hair on fire"
+        case .custom: "Custom"
+        }
+    }
+}
+
+struct IntensityGROP: Equatable, Identifiable {
+    let bucket: IntensityBucket
+    let grop: RepTally
+    var id: IntensityBucket { bucket }
+}
+
+extension Rep {
+    /// The player profile this rep was private training for; nil for team reps
+    var profileID: UUID? { UUID(uuidString: profileKey) }
+
+    /// Which intensity's numbers this rep counts in
+    var bucket: IntensityBucket {
+        if usedCustomTime { return .custom }
+        return intensity.flatMap { IntensityBucket(rawValue: $0.rawValue) } ?? .routine
+    }
+}
+
+/// Whose numbers a screen shows: a team level (team reps only), or one player's private training
+enum RepScope: Hashable, Identifiable {
+    case team(TeamLevel)
+    case player(id: UUID, name: String)
+
+    var id: String {
+        switch self {
+        case .team(let level): "team|\(level.id)"
+        case .player(let id, _): "player|\(id.uuidString)"
+        }
+    }
+
+    /// "Baseball · 13U (54/80)" or the player's name
+    var title: String {
+        switch self {
+        case .team(let level): level.title
+        case .player(_, let name): name
+        }
+    }
+
+    /// "TEAM GROP" for a team, "GROP" for a player
+    var gropLabel: String {
+        if case .team = self { return "TEAM GROP" }
+        return "GROP"
+    }
+
+    /// Every rep in this scope
+    var filter: Predicate<Rep> {
+        switch self {
+        case .team(let level):
+            let sport = level.sportRaw
+            let category = level.category
+            return #Predicate<Rep> { $0.sportRaw == sport && $0.category == category && $0.profileKey == "" }
+        case .player(let id, _):
+            let profile = id.uuidString
+            return #Predicate<Rep> { $0.profileKey == profile }
+        }
+    }
+
+    /// This scope's reps on one day
+    func filter(from start: Date, to end: Date) -> Predicate<Rep> {
+        switch self {
+        case .team(let level):
+            let sport = level.sportRaw
+            let category = level.category
+            return #Predicate<Rep> {
+                $0.date >= start && $0.date < end && $0.sportRaw == sport && $0.category == category
+                    && $0.profileKey == ""
+            }
+        case .player(let id, _):
+            let profile = id.uuidString
+            return #Predicate<Rep> { $0.date >= start && $0.date < end && $0.profileKey == profile }
+        }
+    }
+}
+
 /// A team's level: sport and age group. Coaches with several teams usually have them at different
 /// levels, so history and reports are kept per level, never lumped together.
 struct TeamLevel: Hashable, Identifiable {
@@ -444,8 +543,8 @@ struct TeamLevel: Hashable, Identifiable {
 enum RepBreakdown {
     struct LevelSummary: Identifiable {
         let level: TeamLevel
-        /// GROP over every practice at this level
-        let grop: RepTally
+        /// GROP over every practice at this level, one per intensity
+        let byIntensity: [IntensityGROP]
         let reps: Int
         let lastPractice: Date
         var id: String { level.id }
@@ -454,7 +553,7 @@ enum RepBreakdown {
     /// One summary per level, most recently practiced first
     static func levels(_ reps: [Rep]) -> [LevelSummary] {
         Dictionary(grouping: reps, by: TeamLevel.init).map { level, these in
-            LevelSummary(level: level, grop: gropTally(these), reps: these.count,
+            LevelSummary(level: level, byIntensity: gropByIntensity(these), reps: these.count,
                          lastPractice: these.map(\.date).max() ?? .distantPast)
         }
         .sorted { $0.lastPractice > $1.lastPractice }
@@ -462,7 +561,9 @@ enum RepBreakdown {
 
     struct DaySummary: Identifiable {
         let day: Date
+        /// All intensities together; only for the trend, which is already scoped to one intensity
         let grop: RepTally
+        let byIntensity: [IntensityGROP]
         let reps: Int
         var id: Date { day }
     }
@@ -470,7 +571,7 @@ enum RepBreakdown {
     /// One summary per practice day, newest first
     static func days(_ reps: [Rep], calendar: Calendar = .current) -> [DaySummary] {
         Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
-            .map { DaySummary(day: $0, grop: gropTally($1), reps: $1.count) }
+            .map { DaySummary(day: $0, grop: gropTally($1), byIntensity: gropByIntensity($1), reps: $1.count) }
             .sorted { $0.day > $1.day }
     }
 
@@ -484,6 +585,20 @@ enum RepBreakdown {
 
     static func gropTally(_ reps: [Rep]) -> RepTally {
         RepTally(reps.filter(countsForGROP).map(\.outcome))
+    }
+
+    /// GROP for each intensity that has GROP reps, in Routine → Pressure → Hair on fire → Custom order
+    static func gropByIntensity(_ reps: [Rep]) -> [IntensityGROP] {
+        IntensityBucket.allCases.compactMap { bucket in
+            let tally = gropTally(reps.filter { $0.bucket == bucket })
+            return tally.reps > 0 ? IntensityGROP(bucket: bucket, grop: tally) : nil
+        }
+    }
+
+    /// Intensities used in these reps (any drill), in the usual order
+    static func buckets(_ reps: [Rep]) -> [IntensityBucket] {
+        let used = Set(reps.map(\.bucket))
+        return IntensityBucket.allCases.filter(used.contains)
     }
 
     /// Double plays turned; nil when there were none
