@@ -556,11 +556,8 @@ enum RepScope: Hashable, Identifiable {
         }
     }
 
-    /// "TEAM GROP" for a team, "GROP" for a player
-    var gropLabel: String {
-        if case .player = self { return "GROP" }
-        return "TEAM GROP"
-    }
+    /// The heading over the big number; the team or player's name is shown above it
+    var gropLabel: String { "GHOST OUT PERCENTAGE" }
 
     /// Every rep in this scope
     var filter: Predicate<Rep> {

@@ -1411,8 +1411,8 @@ struct PlayerProfileTests {
 
     @Test func scopeTitles() {
         #expect(RepScope.player(id: UUID(), name: "Jake").title == "Jake")
-        #expect(RepScope.player(id: UUID(), name: "Jake").gropLabel == "GROP")
-        #expect(RepScope.team(TeamLevel(sportRaw: "baseball", category: "13U (54/80)")).gropLabel == "TEAM GROP")
+        #expect(RepScope.player(id: UUID(), name: "Jake").gropLabel == "GHOST OUT PERCENTAGE")
+        #expect(RepScope.team(TeamLevel(sportRaw: "baseball", category: "13U (54/80)")).gropLabel == "GHOST OUT PERCENTAGE")
     }
 }
 
@@ -1479,7 +1479,7 @@ struct NamedTeamTests {
     @Test func titles() {
         let scope = RepScope.namedTeam(id: UUID(), name: "Storm 12U")
         #expect(scope.title == "Storm 12U")
-        #expect(scope.gropLabel == "TEAM GROP")
+        #expect(scope.gropLabel == "GHOST OUT PERCENTAGE")
     }
 }
 

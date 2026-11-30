@@ -81,9 +81,12 @@ struct TeamProgressView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.bottom, 2)
-            Text("GROP · \(shown.title.uppercased()) · " + (range == .all ? "ALL PRACTICES" : "LAST \(range.rawValue.uppercased())"))
+            Text(scope.gropLabel)
                 .font(.caption.weight(.bold))
                 .tracking(1.5)
+                .foregroundStyle(Theme.label)
+            Text(shown.title + " · " + (range == .all ? "all practices" : "last \(range.rawValue)"))
+                .font(.caption)
                 .foregroundStyle(Theme.label)
             Text(grop.rateText)
                 .font(.system(size: 56, weight: .bold))
@@ -92,13 +95,13 @@ struct TeamProgressView: View {
                 DeltaLabel(delta: change.delta, suffix: change.comparedWith)
                     .font(.subheadline.weight(.semibold))
             }
-            Text("Ghost Runner Out % · Home to 1st, not counting double plays")
+            Text("Home to 1st, not counting double plays")
                 .font(.caption)
                 .foregroundStyle(Theme.label)
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 8) {
-                StatTile(label: "Practices", value: "\(practiceDays.count)", detail: repCount(grop.reps) + " for GROP")
+                StatTile(label: "Practices", value: "\(practiceDays.count)", detail: repCount(grop.reps) + " Home to 1st")
                 if let turned = RepBreakdown.doublePlays(reps) {
                     StatTile(label: "Double plays", value: turned.rateText, detail: "\(turned.outs) of \(turned.reps)")
                 }
@@ -123,9 +126,10 @@ struct TeamProgressView: View {
     private var trendCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("GROP by practice")
+                Text("Ghost Out Percentage by practice")
                     .font(.headline)
                     .foregroundStyle(Theme.text)
+                    .lineLimit(2)
                 Spacer()
                 // The one direct label: the latest practice; the crosshair reads the rest
                 if let latest = points.last, points.count >= 2 {
@@ -155,12 +159,12 @@ struct TeamProgressView: View {
     private var trendChart: some View {
         Chart {
             ForEach(points) { point in
-                AreaMark(x: .value("Practice", point.day, unit: .day), y: .value("GROP", point.rate))
+                AreaMark(x: .value("Practice", point.day, unit: .day), y: .value("Ghost Out Percentage", point.rate))
                     .foregroundStyle(Theme.chartSeries.opacity(0.10))
-                LineMark(x: .value("Practice", point.day, unit: .day), y: .value("GROP", point.rate))
+                LineMark(x: .value("Practice", point.day, unit: .day), y: .value("Ghost Out Percentage", point.rate))
                     .foregroundStyle(Theme.chartSeries)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                PointMark(x: .value("Practice", point.day, unit: .day), y: .value("GROP", point.rate))
+                PointMark(x: .value("Practice", point.day, unit: .day), y: .value("Ghost Out Percentage", point.rate))
                     .symbol { Dot(color: Theme.chartSeries) }
             }
             if let selected = selectedPoint {
@@ -195,7 +199,7 @@ struct TeamProgressView: View {
             }
         }
         .chartXSelection(value: $selectedDate)
-        .accessibilityLabel("GROP by practice")
+        .accessibilityLabel("Ghost Out Percentage by practice")
         .accessibilityValue(points.map { "\($0.day.formatted(.dateTime.month().day())): \($0.grop.rateText)" }
                                 .joined(separator: ", "))
     }
@@ -314,7 +318,7 @@ private struct PracticeTooltip: View {
     }
 }
 
-/// "Practices / 12 / 86 reps for GROP"
+/// "Practices / 12 / 86 reps Home to 1st"
 private struct StatTile: View {
     let label: String
     let value: String

@@ -605,10 +605,15 @@ struct ScopeHistoryView: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    Text(scope.gropLabel + " · ALL PRACTICES")
-                        .font(.caption.weight(.bold))
-                        .tracking(1.5)
-                        .foregroundStyle(Theme.label)
+                    VStack(spacing: 2) {
+                        Text(scope.gropLabel)
+                            .font(.caption.weight(.bold))
+                            .tracking(1.5)
+                            .foregroundStyle(Theme.label)
+                        Text("All practices")
+                            .font(.caption)
+                            .foregroundStyle(Theme.label)
+                    }
                     if byIntensity.isEmpty {
                         Text("No Home to 1st reps yet")
                             .font(.subheadline)
@@ -841,9 +846,12 @@ struct DayReportView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.text)
                         .padding(.bottom, 4)
-                    Text("\(scope.gropLabel) · \(shown.title.uppercased())")
+                    Text(scope.gropLabel)
                         .font(.caption.weight(.bold))
                         .tracking(1.5)
+                        .foregroundStyle(Theme.label)
+                    Text(shown.title)
+                        .font(.caption)
                         .foregroundStyle(Theme.label)
                     Text(tally.rateText)
                         .font(.system(size: 64, weight: .bold))
@@ -852,7 +860,7 @@ struct DayReportView: View {
                     Text("\(outCount(tally.outs)) in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
-                    Text("Ghost Runner Out % · Home to 1st, not counting double plays")
+                    Text("Home to 1st, not counting double plays")
                         .font(.caption)
                         .foregroundStyle(Theme.label)
                     if let turned = RepBreakdown.doublePlays(scoped) {
