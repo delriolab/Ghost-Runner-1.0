@@ -27,6 +27,13 @@ enum Theme {
     static let chartSeries = Color(red: 0x1E / 255, green: 0x9B / 255, blue: 0xBD / 255)  // #1E9BBD, the series / later practice
     static let chartEarlier = Color(red: 0x17 / 255, green: 0x6F / 255, blue: 0x88 / 255) // #176F88, the earlier practice
 
+    // How reps ended, the same everywhere: out green, safe red, error yellow. Always shown in that order
+    // (green never touches yellow, which colorblind viewers can't tell apart) and with a key or counts,
+    // never by color alone.
+    static let outcomeOut = ready
+    static let outcomeSafe = alert
+    static let outcomeError = connecting
+
     static let cornerRadius: CGFloat = 16
 }
 

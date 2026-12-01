@@ -152,9 +152,12 @@ struct RepHistoryView: View {
     @Environment(\.modelContext) private var context
     // One unfiltered query, split in code: two filtered live queries here redrew the screen endlessly
     @Query(sort: \Rep.date, order: .reverse) private var allReps: [Rep]
+    /// The reps read once, refreshed when reps or teams are added or removed (reading stored reps
+    /// for every row made these screens slow)
+    @State private var facts: [RepFact] = []
     /// Team reps from before named teams (or with none picked), listed by level
-    private var levelReps: [Rep] { allReps.filter { $0.profileKey.isEmpty && $0.teamKey.isEmpty } }
-    private var playerReps: [Rep] { allReps.filter { !$0.profileKey.isEmpty } }
+    private var levelReps: [RepFact] { facts.filter { $0.profileKey.isEmpty && $0.teamKey.isEmpty } }
+    private var playerReps: [RepFact] { facts.filter { !$0.profileKey.isEmpty } }
     @Query(sort: \Player.createdAt) private var players: [Player]
     @Query(sort: \Team.createdAt) private var teamList: [Team]
     @State private var teamEdit: TeamEditor.Mode?
@@ -192,6 +195,9 @@ struct RepHistoryView: View {
         .background(Theme.background)
         .navigationTitle("Defensive Analytics")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { facts = allReps.facts }
+        .onChange(of: allReps.count) { facts = allReps.facts }
+        .onChange(of: teamList.count) { facts = allReps.facts }
         // Opened from state rather than nested NavigationLinks, which froze the app two levels deep
         .navigationDestination(item: $openScope) { scope in
             // Pushed screens don't always inherit the store, so hand it over
@@ -234,7 +240,7 @@ struct RepHistoryView: View {
                     .listRowBackground(Theme.card)
             }
             ForEach(teamList) { team in
-                let reps = allReps.filter { $0.teamKey == team.id.uuidString }
+                let reps = facts.filter { $0.teamKey == team.id.uuidString }
                 Button { openScope = .namedTeam(id: team.id, name: team.name) } label: {
                     SummaryRow(title: team.name,
                                detail: "\(team.sport.title) · \(team.category) · "
@@ -292,7 +298,7 @@ struct RepHistoryView: View {
                     .listRowBackground(Theme.card)
             }
             ForEach(players) { player in
-                let reps = playerReps.filter { $0.profileID == player.id }
+                let reps = playerReps.filter { $0.profileKey == player.id.uuidString }
                 Button { openScope = .player(id: player.id, name: player.name) } label: {
                     SummaryRow(title: player.name,
                                detail: (player.levelTitle.map { $0 + " · " } ?? "No level yet · ")
@@ -601,7 +607,8 @@ struct ScopeHistoryView: View {
     }
 
     var body: some View {
-        let byIntensity = RepBreakdown.gropByIntensity(reps)
+        let facts = reps.facts
+        let byIntensity = RepBreakdown.gropByIntensity(facts)
         List {
             Section {
                 VStack(spacing: 10) {
@@ -647,7 +654,7 @@ struct ScopeHistoryView: View {
                 .listRowBackground(Theme.card)
             }
             Section {
-                ForEach(RepBreakdown.days(reps)) { day in
+                ForEach(RepBreakdown.days(facts)) { day in
                     Button { openDay = DayPick(day: day.day) } label: {
                         SummaryRow(title: day.day.formatted(.dateTime.weekday(.wide).month().day()),
                                    detail: repCount(day.reps), byIntensity: day.byIntensity)
@@ -759,6 +766,9 @@ struct IntensityTiles: View {
                     Text(item.grop.rateText)
                         .font(.title2.weight(.bold))
                         .foregroundStyle(Theme.text)
+                    OutcomeSplitBar(tally: item.grop, height: 5, showsKey: false)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 2)
                     Text("\(item.grop.outs) of \(item.grop.reps)")
                         .font(.caption2)
                         .foregroundStyle(Theme.label)
@@ -799,6 +809,8 @@ struct DayReportView: View {
     @Query private var reps: [Rep]
     @State private var breakdown = Breakdown.position
     @State private var bucket: IntensityBucket?
+    /// The day's reps read once (refreshed when one is deleted)
+    @State private var facts: [RepFact] = []
 
     enum Breakdown: String, CaseIterable, Identifiable {
         case position = "By position"
@@ -814,13 +826,16 @@ struct DayReportView: View {
         _reps = Query(filter: scope.filter(from: day, to: end), sort: \Rep.date, order: .reverse)
     }
 
-    private var available: [IntensityBucket] { RepBreakdown.buckets(reps) }
+    private var available: [IntensityBucket] { RepBreakdown.buckets(facts) }
 
     /// The intensity shown: the one picked, else the first used (Routine when there is any)
     private var shown: IntensityBucket { bucket.flatMap { available.contains($0) ? $0 : nil } ?? available.first ?? .routine }
 
     /// The day's reps at the intensity shown; every number on the page comes from these
-    private var scoped: [Rep] { reps.filter { $0.bucket == shown } }
+    private var scoped: [RepFact] {
+        let shown = shown   // once, not once per rep
+        return facts.filter { $0.bucket == shown }
+    }
 
     private var tally: RepTally { RepBreakdown.gropTally(scoped) }
 
@@ -860,6 +875,9 @@ struct DayReportView: View {
                     Text("\(outCount(tally.outs)) in \(repCount(tally.reps))" + (tally.errors > 0 ? " · \(tally.errors) E" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Theme.label)
+                    OutcomeSplitBar(tally: tally)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
                     Text("Home to 1st, not counting double plays")
                         .font(.caption)
                         .foregroundStyle(Theme.label)
@@ -912,15 +930,72 @@ struct DayReportView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle(day.formatted(.dateTime.weekday(.abbreviated).month().day()))
+        .onAppear { facts = reps.facts }
+        .onChange(of: reps.count) { facts = reps.facts }
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// "6 · Shortstop      9 of 11    .818"
+/// How a set of reps ended, as one bar: out | safe | error, always in that order, sized by count,
+/// with a 2pt gap between parts. The key underneath gives the counts, so color is never the only cue.
+struct OutcomeSplitBar: View {
+    let tally: RepTally
+    var height: CGFloat = 8
+    var showsKey = true
+
+    private var parts: [(count: Int, color: Color, label: String)] {
+        [(tally.outs, Theme.outcomeOut, "out"), (tally.safe, Theme.outcomeSafe, "safe"),
+         (tally.errors, Theme.outcomeError, tally.errors == 1 ? "error" : "errors")]
+            .filter { $0.count > 0 }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                let gaps = CGFloat(max(parts.count - 1, 0)) * 2
+                let total = CGFloat(max(tally.reps, 1))
+                HStack(spacing: 2) {
+                    ForEach(parts, id: \.label) { part in
+                        part.color
+                            .frame(width: max(2, (geo.size.width - gaps) * CGFloat(part.count) / total))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: height / 2, style: .continuous))
+            }
+            .frame(height: height)
+            if showsKey {
+                HStack(spacing: 14) {
+                    ForEach(parts, id: \.label) { part in
+                        HStack(spacing: 5) {
+                            Circle().fill(part.color).frame(width: 8, height: 8)
+                            Text("\(part.count) \(part.label)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.label)
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(parts.map { "\($0.count) \($0.label)" }.joined(separator: ", "))
+    }
+}
+
+/// "6 · Shortstop      9 of 11    .818", with its out | safe | error bar underneath
 private struct BreakdownRow: View {
     let row: RepBreakdown.Row
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading
+            OutcomeSplitBar(tally: row.tally, height: 6, showsKey: false)
+                .padding(.leading, row.isDetail ? 16 : 0)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var heading: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(row.title)
                 .font(row.isDetail ? .subheadline : .body)

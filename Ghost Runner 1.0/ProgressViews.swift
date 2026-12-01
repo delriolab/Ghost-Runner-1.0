@@ -13,18 +13,24 @@ struct TeamProgressView: View {
     @State private var grouping = TeamProgress.Grouping.position
     @State private var fromDay: Date?
     @State private var toDay: Date?
+    /// The reps read once (when the screen opens, or reps are added or removed); everything below
+    /// is worked out from these copies, so switching ranges and dragging the chart stay quick
+    @State private var facts: [RepFact] = []
 
     init(scope: RepScope) {
         self.scope = scope
         _scopeReps = Query(filter: scope.filter, sort: \Rep.date)
     }
 
-    private var available: [IntensityBucket] { RepBreakdown.buckets(scopeReps) }
+    private var available: [IntensityBucket] { RepBreakdown.buckets(facts) }
     private var shown: IntensityBucket { bucket.flatMap { available.contains($0) ? $0 : nil } ?? available.first ?? .routine }
     /// Every rep at the intensity shown; intensities are never blended
-    private var allReps: [Rep] { scopeReps.filter { $0.bucket == shown } }
+    private var allReps: [RepFact] {
+        let shown = shown   // once, not once per rep (that was over 2 million steps with 1,500 reps)
+        return facts.filter { $0.bucket == shown }
+    }
 
-    private var reps: [Rep] { TeamProgress.inRange(allReps, range) }
+    private var reps: [RepFact] { TeamProgress.inRange(allReps, range) }
     private var points: [TeamProgress.Point] { TeamProgress.trend(reps) }
     /// Every practice day in the range, oldest first (also days with only double plays or steals)
     private var practiceDays: [Date] { RepBreakdown.days(reps).map(\.day).sorted() }
@@ -61,7 +67,11 @@ struct TeamProgressView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: range) { resetCompare() }
         .onChange(of: shown) { resetCompare() }
-        .onAppear(perform: resetCompare)
+        .onAppear {
+            facts = scopeReps.facts
+            resetCompare()
+        }
+        .onChange(of: scopeReps.count) { facts = scopeReps.facts }
     }
 
     /// Compare the first and latest practice in the range
@@ -99,6 +109,9 @@ struct TeamProgressView: View {
                 .font(.caption)
                 .foregroundStyle(Theme.label)
                 .multilineTextAlignment(.center)
+            OutcomeSplitBar(tally: grop)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
 
             HStack(spacing: 8) {
                 StatTile(label: "Practices", value: "\(practiceDays.count)", detail: repCount(grop.reps) + " Home to 1st")
@@ -215,7 +228,7 @@ struct TeamProgressView: View {
         )
     }
 
-    private func reps(on day: Date?) -> [Rep] {
+    private func reps(on day: Date?) -> [RepFact] {
         guard let day else { return [] }
         let calendar = Calendar.current
         return reps.filter { calendar.isDate($0.date, inSameDayAs: day) }

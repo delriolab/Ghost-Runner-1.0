@@ -532,6 +532,59 @@ extension Rep {
     }
 }
 
+/// What the analytics read from a rep. Reading stored reps over and over is slow (it made Progress
+/// lag), so screens copy each rep into a `RepFact` once and do all the math on those copies.
+protocol RepRecord {
+    var date: Date { get }
+    var outcome: RepOutcome { get }
+    var bucket: IntensityBucket { get }
+    var playType: PlayType { get }
+    /// "6-4-3" for a double play
+    var play: String { get }
+    var drill: String { get }
+    var position: Position? { get }
+    var sportRaw: String { get }
+    var category: String { get }
+    var profileKey: String { get }
+    var teamKey: String { get }
+}
+
+extension Rep: RepRecord {}
+
+/// A plain copy of a stored rep, read once
+struct RepFact: RepRecord, Hashable {
+    let date: Date
+    let outcome: RepOutcome
+    let bucket: IntensityBucket
+    let playType: PlayType
+    let play: String
+    let drill: String
+    let position: Position?
+    let sportRaw: String
+    let category: String
+    let profileKey: String
+    let teamKey: String
+
+    init(_ rep: Rep) {
+        date = rep.date
+        outcome = rep.outcome
+        bucket = rep.bucket
+        playType = rep.playType
+        play = rep.play
+        drill = rep.drill
+        position = rep.position
+        sportRaw = rep.sportRaw
+        category = rep.category
+        profileKey = rep.profileKey
+        teamKey = rep.teamKey
+    }
+}
+
+extension Array where Element == Rep {
+    /// Each rep read once, for the analytics
+    var facts: [RepFact] { map(RepFact.init) }
+}
+
 /// Whose numbers a screen shows: a named team, a level's team reps from before it had a name, or one
 /// player's private training
 enum RepScope: Hashable, Identifiable {
@@ -608,7 +661,7 @@ struct TeamLevel: Hashable, Identifiable {
         self.category = category
     }
 
-    init(_ rep: Rep) {
+    init(_ rep: some RepRecord) {
         self.init(sportRaw: rep.sportRaw, category: rep.category)
     }
 
@@ -633,8 +686,8 @@ enum RepBreakdown {
     }
 
     /// One summary per level, most recently practiced first
-    static func levels(_ reps: [Rep]) -> [LevelSummary] {
-        Dictionary(grouping: reps, by: TeamLevel.init).map { level, these in
+    static func levels<R: RepRecord>(_ reps: [R]) -> [LevelSummary] {
+        Dictionary(grouping: reps) { TeamLevel($0) }.map { level, these in
             LevelSummary(level: level, byIntensity: gropByIntensity(these), reps: these.count,
                          lastPractice: these.map(\.date).max() ?? .distantPast)
         }
@@ -651,7 +704,7 @@ enum RepBreakdown {
     }
 
     /// One summary per practice day, newest first
-    static func days(_ reps: [Rep], calendar: Calendar = .current) -> [DaySummary] {
+    static func days<R: RepRecord>(_ reps: [R], calendar: Calendar = .current) -> [DaySummary] {
         Dictionary(grouping: reps) { calendar.startOfDay(for: $0.date) }
             .map { DaySummary(day: $0, grop: gropTally($1), byIntensity: gropByIntensity($1), reps: $1.count) }
             .sorted { $0.day > $1.day }
@@ -661,16 +714,16 @@ enum RepBreakdown {
     /// It isn't fielding % (fielding the ball cleanly); it's outs made. It counts Home to 1st plays that
     /// aren't double plays; every other rep (double plays,
     /// stealing, tag ups, throws home) still shows in its own number but doesn't count against it
-    static func countsForGROP(_ rep: Rep) -> Bool {
+    static func countsForGROP(_ rep: some RepRecord) -> Bool {
         rep.drill == PlayType.drill && rep.playType != .doublePlay
     }
 
-    static func gropTally(_ reps: [Rep]) -> RepTally {
-        RepTally(reps.filter(countsForGROP).map(\.outcome))
+    static func gropTally<R: RepRecord>(_ reps: [R]) -> RepTally {
+        RepTally(reps.filter { countsForGROP($0) }.map(\.outcome))
     }
 
     /// GROP for each intensity that has GROP reps, in Routine → Pressure → Hair on fire → Custom order
-    static func gropByIntensity(_ reps: [Rep]) -> [IntensityGROP] {
+    static func gropByIntensity<R: RepRecord>(_ reps: [R]) -> [IntensityGROP] {
         IntensityBucket.allCases.compactMap { bucket in
             let tally = gropTally(reps.filter { $0.bucket == bucket })
             return tally.reps > 0 ? IntensityGROP(bucket: bucket, grop: tally) : nil
@@ -678,13 +731,13 @@ enum RepBreakdown {
     }
 
     /// Intensities used in these reps (any drill), in the usual order
-    static func buckets(_ reps: [Rep]) -> [IntensityBucket] {
+    static func buckets<R: RepRecord>(_ reps: [R]) -> [IntensityBucket] {
         let used = Set(reps.map(\.bucket))
         return IntensityBucket.allCases.filter(used.contains)
     }
 
     /// Double plays turned; nil when there were none
-    static func doublePlays(_ reps: [Rep]) -> RepTally? {
+    static func doublePlays<R: RepRecord>(_ reps: [R]) -> RepTally? {
         let turned = reps.filter { $0.playType == .doublePlay }
         return turned.isEmpty ? nil : RepTally(turned.map(\.outcome))
     }
@@ -698,8 +751,8 @@ enum RepBreakdown {
     }
 
     /// GROP per position (in scorebook order), then reps with no position as "Whole team"
-    static func byPosition(_ reps: [Rep]) -> [Row] {
-        let grouped = Dictionary(grouping: reps.filter(countsForGROP)) { $0.position }
+    static func byPosition<R: RepRecord>(_ reps: [R]) -> [Row] {
+        let grouped = Dictionary(grouping: reps.filter { countsForGROP($0) }) { $0.position }
         var rows = Position.allCases.compactMap { position in
             grouped[position].map { Row(title: position.numberedTitle, tally: RepTally($0.map(\.outcome))) }
         }
@@ -710,7 +763,7 @@ enum RepBreakdown {
     }
 
     /// One row per play type that was used; double plays also split by route ("6-4-3")
-    static func byPlayType(_ reps: [Rep]) -> [Row] {
+    static func byPlayType<R: RepRecord>(_ reps: [R]) -> [Row] {
         var rows: [Row] = []
         for type in PlayType.allCases {
             let ofType = reps.filter { $0.playType == type }
@@ -733,7 +786,7 @@ enum RepBreakdown {
     static let stealDrill = "Delivery + Pop (steal 2nd)"
 
     /// One row per drill, in the drill list's order; stealing reps read as "Caught stealing"
-    static func byDrill(_ reps: [Rep]) -> [Row] {
+    static func byDrill<R: RepRecord>(_ reps: [R]) -> [Row] {
         let grouped = Dictionary(grouping: reps) { $0.drill }
         let known = StandardTimes.baseball.drills
         let order = known.filter { grouped[$0] != nil } + grouped.keys.filter { !known.contains($0) }.sorted()
@@ -744,7 +797,7 @@ enum RepBreakdown {
     }
 
     /// Throwing out the ghost runner stealing second; nil when there were no stealing reps
-    static func caughtStealing(_ reps: [Rep]) -> RepTally? {
+    static func caughtStealing<R: RepRecord>(_ reps: [R]) -> RepTally? {
         let steals = reps.filter { $0.drill == stealDrill }
         return steals.isEmpty ? nil : RepTally(steals.map(\.outcome))
     }
@@ -858,7 +911,7 @@ enum TeamProgress {
     }
 
     /// Reps from the range's start (midnight, `days` days back) through now
-    static func inRange(_ reps: [Rep], _ range: Range, now: Date = Date(), calendar: Calendar = .current) -> [Rep] {
+    static func inRange<R: RepRecord>(_ reps: [R], _ range: Range, now: Date = Date(), calendar: Calendar = .current) -> [R] {
         guard let days = range.days,
               let start = calendar.date(byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: now))
         else { return reps }
@@ -866,7 +919,7 @@ enum TeamProgress {
     }
 
     /// GROP per practice, oldest first; days with no GROP reps (only double plays, steals…) are left out
-    static func trend(_ reps: [Rep], calendar: Calendar = .current) -> [Point] {
+    static func trend<R: RepRecord>(_ reps: [R], calendar: Calendar = .current) -> [Point] {
         RepBreakdown.days(reps, calendar: calendar)
             .filter { $0.grop.reps > 0 }
             .map { Point(day: $0.day, grop: $0.grop) }
@@ -883,7 +936,7 @@ enum TeamProgress {
 
     /// 30 or 90 days: GROP in the range vs the same length of time just before it.
     /// All: the first practice vs the latest. nil when there's nothing to compare.
-    static func change(_ reps: [Rep], range: Range, now: Date = Date(), calendar: Calendar = .current) -> Change? {
+    static func change<R: RepRecord>(_ reps: [R], range: Range, now: Date = Date(), calendar: Calendar = .current) -> Change? {
         if let days = range.days {
             let current = RepBreakdown.gropTally(inRange(reps, range, now: now, calendar: calendar))
             guard let end = calendar.date(byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: now)),
@@ -917,8 +970,8 @@ enum TeamProgress {
     }
 
     /// Two practices side by side, one row per position (GROP) or play type (out rate)
-    static func compare(before: [Rep], after: [Rep], by grouping: Grouping) -> [Comparison] {
-        let rows: ([Rep]) -> [RepBreakdown.Row] = { reps in
+    static func compare<R: RepRecord>(before: [R], after: [R], by grouping: Grouping) -> [Comparison] {
+        let rows: ([R]) -> [RepBreakdown.Row] = { reps in
             switch grouping {
             case .position: RepBreakdown.byPosition(reps)
             case .playType: RepBreakdown.byPlayType(reps).filter { !$0.isDetail }
