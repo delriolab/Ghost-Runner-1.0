@@ -1522,21 +1522,26 @@ struct ShareReportTests {
                  + Array(repeating: .error, count: errors))
     }
 
-    @Test func textHasTheNumbersAndLeavesOutWhatIsMissing() {
-        let report = PracticeReport(title: "SC Heat 9U", when: "Mon, Nov 30", intensity: .routine,
+    @Test func reportIsShort() {
+        let report = PracticeReport(title: "SC Heat 9U", when: "Last 30 days", intensity: .routine,
                                     grop: tally(11, 3, 1),
+                                    change: .init(from: 0.68, to: 0.733, comparedWith: "vs the 30 days before"),
                                     caughtStealing: tally(4, 2),
-                                    positions: [.init(title: "6 · Shortstop", tally: tally(7, 0))],
-                                    playTypes: [.init(title: "Double play", tally: tally(2, 1)),
-                                                .init(title: "6-4-3", tally: tally(1, 0), isDetail: true)])
-        let lines = report.text.components(separatedBy: "\n")
-        #expect(lines.first == "SC Heat 9U · Mon, Nov 30 · Routine")
-        #expect(lines.contains("Ghost Out Percentage .733 (11 out, 3 safe, 1 error)"))
-        #expect(lines.contains("Caught stealing .667 (4 of 6)"))
-        #expect(lines.contains("6 · Shortstop: 1.000 (7 of 7)"))
-        #expect(lines.contains("Double play: .667 (2 of 3)"))
-        #expect(!report.text.contains("6-4-3"))           // route detail rows stay in the image only
-        #expect(!report.text.contains("Double plays"))    // none turned that day
-        #expect(!report.text.contains("practice"))        // a day report doesn't count practices
+                                    positions: [.init(title: "5 · 3rd base", tally: tally(4, 4)),
+                                                .init(title: "6 · Shortstop", tally: tally(7, 0)),
+                                                .init(title: "4 · 2nd base", tally: tally(0, 2))])
+        #expect(report.text == "SC Heat 9U · Last 30 days · Routine: Ghost Out Percentage .733 (+.053)")
+        #expect(report.takeaway?.best.title == "6 · Shortstop")
+        #expect(report.takeaway?.workOn.title == "5 · 3rd base")   // 2nd base has too few reps to count
+        #expect(report.extras == "Caught stealing .667")
+    }
+
+    @Test func noTakeawayWhenPositionsAreEven() {
+        let report = PracticeReport(title: "Ava", when: "Mon, Nov 30", intensity: .pressure, grop: tally(6, 0),
+                                    positions: [.init(title: "6 · Shortstop", tally: tally(3, 0)),
+                                                .init(title: "4 · 2nd base", tally: tally(3, 0))])
+        #expect(report.takeaway == nil)
+        #expect(report.extras == nil)
+        #expect(report.text == "Ava · Mon, Nov 30 · Pressure: Ghost Out Percentage 1.000")
     }
 }

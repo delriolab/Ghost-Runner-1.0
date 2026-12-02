@@ -847,8 +847,7 @@ struct DayReportView: View {
                               intensity: shown, grop: RepBreakdown.gropTally(scoped),
                               doublePlays: RepBreakdown.doublePlays(scoped),
                               caughtStealing: RepBreakdown.caughtStealing(scoped),
-                              positions: RepBreakdown.byPosition(scoped),
-                              playTypes: RepBreakdown.byPlayType(scoped))
+                              positions: RepBreakdown.byPosition(scoped))
     }
 
     private var rows: [RepBreakdown.Row] {

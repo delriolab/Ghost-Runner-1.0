@@ -81,7 +81,7 @@ struct TeamProgressView: View {
         .onChange(of: scopeReps.count) { facts = scopeReps.facts }
     }
 
-    /// What the Share button sends: the headline, the trend, and the range's positions and play types
+    /// What the Share button sends: the headline, its change, and the best and weakest position
     private var report: PracticeReport {
         let reps = reps
         return PracticeReport(title: scope.title,
@@ -90,10 +90,7 @@ struct TeamProgressView: View {
                               change: TeamProgress.change(allReps, range: range),
                               doublePlays: RepBreakdown.doublePlays(reps),
                               caughtStealing: RepBreakdown.caughtStealing(reps),
-                              practices: practiceDays.count,
-                              trend: TeamProgress.trend(reps),
-                              positions: RepBreakdown.byPosition(reps),
-                              playTypes: RepBreakdown.byPlayType(reps))
+                              positions: RepBreakdown.byPosition(reps))
     }
 
     /// Compare the first and latest practice in the range
