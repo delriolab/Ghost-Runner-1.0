@@ -687,7 +687,7 @@ struct ScopeHistoryView: View {
         }
         .sheet(item: $openDay) { pick in
             NavigationStack {
-                DayReportView(day: pick.day, scope: scope)
+                DayReportView(day: pick.day, scope: scope, earlier: reps.facts.filter { $0.date < pick.day })
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { openDay = nil }
@@ -805,6 +805,8 @@ struct IntensityPicker: View {
 struct DayReportView: View {
     let day: Date
     let scope: RepScope
+    /// The team's or player's reps before this day, for "vs last practice"
+    var earlier: [RepFact] = []
     @Environment(\.modelContext) private var context
     @Query private var reps: [Rep]
     @State private var breakdown = Breakdown.position
@@ -819,9 +821,10 @@ struct DayReportView: View {
         var id: String { rawValue }
     }
 
-    init(day: Date, scope: RepScope) {
+    init(day: Date, scope: RepScope, earlier: [RepFact] = []) {
         self.day = day
         self.scope = scope
+        self.earlier = earlier
         let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
         _reps = Query(filter: scope.filter(from: day, to: end), sort: \Rep.date, order: .reverse)
     }
@@ -839,15 +842,26 @@ struct DayReportView: View {
 
     private var tally: RepTally { RepBreakdown.gropTally(scoped) }
 
+    /// This practice vs the one before it at the same intensity (the last with Home to 1st reps)
+    private var changeSinceLastPractice: TeamProgress.Change? {
+        let shown = shown
+        guard let to = tally.outRate,
+              let last = TeamProgress.trend(earlier.filter { $0.bucket == shown }).last else { return nil }
+        return .init(from: last.rate, to: to,
+                     comparedWith: "vs last practice (\(last.day.formatted(.dateTime.month(.abbreviated).day())))")
+    }
+
     /// What the Share button sends
     private var report: PracticeReport {
         let scoped = scoped
         return PracticeReport(title: scope.title,
                               when: day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
                               intensity: shown, grop: RepBreakdown.gropTally(scoped),
+                              change: changeSinceLastPractice,
                               doublePlays: RepBreakdown.doublePlays(scoped),
                               caughtStealing: RepBreakdown.caughtStealing(scoped),
-                              positions: RepBreakdown.byPosition(scoped))
+                              positions: RepBreakdown.byPosition(scoped),
+                              playTypes: RepBreakdown.byPlayType(scoped))
     }
 
     private var rows: [RepBreakdown.Row] {

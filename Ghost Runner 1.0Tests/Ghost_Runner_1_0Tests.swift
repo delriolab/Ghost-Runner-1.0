@@ -1522,26 +1522,22 @@ struct ShareReportTests {
                  + Array(repeating: .error, count: errors))
     }
 
-    @Test func reportIsShort() {
-        let report = PracticeReport(title: "SC Heat 9U", when: "Last 30 days", intensity: .routine,
-                                    grop: tally(11, 3, 1),
-                                    change: .init(from: 0.68, to: 0.733, comparedWith: "vs the 30 days before"),
-                                    caughtStealing: tally(4, 2),
-                                    positions: [.init(title: "5 · 3rd base", tally: tally(4, 4)),
-                                                .init(title: "6 · Shortstop", tally: tally(7, 0)),
-                                                .init(title: "4 · 2nd base", tally: tally(0, 2))])
-        #expect(report.text == "SC Heat 9U · Last 30 days · Routine: Ghost Out Percentage .733 (+.053)")
-        #expect(report.takeaway?.best.title == "6 · Shortstop")
-        #expect(report.takeaway?.workOn.title == "5 · 3rd base")   // 2nd base has too few reps to count
-        #expect(report.extras == "Caught stealing .667")
+    @Test func reportMessageIsOneLine() {
+        let report = PracticeReport(title: "SC Heat 9U", when: "Mon, Nov 30", intensity: .routine, grop: tally(11, 3, 1),
+                                    change: .init(from: 0.667, to: 0.733, comparedWith: "vs last practice (Nov 28)"))
+        #expect(report.text == "SC Heat 9U · Mon, Nov 30 · Routine: Ghost Out Percentage .733 (+.066)")
+        let first = PracticeReport(title: "Ava", when: "Mon, Nov 30", intensity: .pressure, grop: tally(6, 0))
+        #expect(first.text == "Ava · Mon, Nov 30 · Pressure: Ghost Out Percentage 1.000")
     }
 
-    @Test func noTakeawayWhenPositionsAreEven() {
-        let report = PracticeReport(title: "Ava", when: "Mon, Nov 30", intensity: .pressure, grop: tally(6, 0),
-                                    positions: [.init(title: "6 · Shortstop", tally: tally(3, 0)),
-                                                .init(title: "4 · 2nd base", tally: tally(3, 0))])
-        #expect(report.takeaway == nil)
-        #expect(report.extras == nil)
-        #expect(report.text == "Ava · Mon, Nov 30 · Pressure: Ghost Out Percentage 1.000")
+    @Test func reportPlayTypesLeaveDoublePlaysToTheirOwnNumber() {
+        let report = PracticeReport(title: "SC Heat 9U", when: "Mon, Nov 30", intensity: .routine, grop: tally(11, 3),
+                                    doublePlays: tally(2, 1),
+                                    playTypes: [.init(title: "Straight up", tally: tally(8, 2)),
+                                                .init(title: PlayType.doublePlay.title, tally: tally(2, 1)),
+                                                .init(title: "6-4-3", tally: tally(1, 0), isDetail: true),
+                                                .init(title: "Backhand", tally: tally(3, 1))])
+        #expect(report.playTypes.map(\.title) == ["Straight up", "Backhand"])
+        #expect(report.doublePlays?.rateText == ".667")
     }
 }
