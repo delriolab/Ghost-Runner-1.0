@@ -110,8 +110,8 @@ struct ContentView: View {
         }
         .onChange(of: proEnabled) { clearRep() }
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
-        .onChange(of: baseballDrill) { resetTagUp() }
-        .onChange(of: softballDrill) { resetTagUp() }
+        .onChange(of: baseballDrill) { _, drill in drillChanged(to: drill) }
+        .onChange(of: softballDrill) { _, drill in drillChanged(to: drill) }
         .onAppear {
             voice.onCommand = handleVoice
             // The build with player profiles saved just the player's id
@@ -378,6 +378,15 @@ struct ContentView: View {
         return false
     }
 
+    /// Play types belong to Home to 1st only, so leaving it goes back to straight up; nothing
+    /// carries into 3rd to Home or any other drill
+    private func drillChanged(to drill: String) {
+        resetTagUp()
+        if drill != PlayType.drill, currentPlayType != .standard {
+            playTypeRaw = PlayType.standard.rawValue
+        }
+    }
+
     /// The play called last; it sticks until another is called
     private var currentPlayType: PlayType { PlayType(rawValue: playTypeRaw) ?? .standard }
 
@@ -554,7 +563,8 @@ struct ContentView: View {
             if let playType, type != playType { said.append("Turn two") }
             if fielder != current || type != currentPlayType {
                 setCall(fielder: fielder, playType: type)
-                said.append(spokenCall(fielder, type))
+                // Play types only exist in Home to 1st; elsewhere just the fielder is said back
+                said.append(spokenCall(fielder, playTypesApply ? type : .standard))
             }
         }
         switch command.action {
