@@ -1515,3 +1515,28 @@ struct LevelGuessTests {
         #expect(LevelGuess.category(from: "Eagles Frosh", sport: .softball) == nil)   // softball has no Frosh
     }
 }
+
+struct ShareReportTests {
+    private func tally(_ outs: Int, _ safe: Int, _ errors: Int = 0) -> RepTally {
+        RepTally(Array(repeating: .out, count: outs) + Array(repeating: .safe, count: safe)
+                 + Array(repeating: .error, count: errors))
+    }
+
+    @Test func textHasTheNumbersAndLeavesOutWhatIsMissing() {
+        let report = PracticeReport(title: "SC Heat 9U", when: "Mon, Nov 30", intensity: .routine,
+                                    grop: tally(11, 3, 1),
+                                    caughtStealing: tally(4, 2),
+                                    positions: [.init(title: "6 · Shortstop", tally: tally(7, 0))],
+                                    playTypes: [.init(title: "Double play", tally: tally(2, 1)),
+                                                .init(title: "6-4-3", tally: tally(1, 0), isDetail: true)])
+        let lines = report.text.components(separatedBy: "\n")
+        #expect(lines.first == "SC Heat 9U · Mon, Nov 30 · Routine")
+        #expect(lines.contains("Ghost Out Percentage .733 (11 out, 3 safe, 1 error)"))
+        #expect(lines.contains("Caught stealing .667 (4 of 6)"))
+        #expect(lines.contains("6 · Shortstop: 1.000 (7 of 7)"))
+        #expect(lines.contains("Double play: .667 (2 of 3)"))
+        #expect(!report.text.contains("6-4-3"))           // route detail rows stay in the image only
+        #expect(!report.text.contains("Double plays"))    // none turned that day
+        #expect(!report.text.contains("practice"))        // a day report doesn't count practices
+    }
+}

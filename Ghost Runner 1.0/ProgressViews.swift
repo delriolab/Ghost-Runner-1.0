@@ -65,6 +65,13 @@ struct TeamProgressView: View {
         .background(Theme.background)
         .navigationTitle("Progress")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !reps.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    ShareReportButton(report: report)
+                }
+            }
+        }
         .onChange(of: range) { resetCompare() }
         .onChange(of: shown) { resetCompare() }
         .onAppear {
@@ -72,6 +79,21 @@ struct TeamProgressView: View {
             resetCompare()
         }
         .onChange(of: scopeReps.count) { facts = scopeReps.facts }
+    }
+
+    /// What the Share button sends: the headline, the trend, and the range's positions and play types
+    private var report: PracticeReport {
+        let reps = reps
+        return PracticeReport(title: scope.title,
+                              when: range == .all ? "All practices" : "Last \(range.rawValue)",
+                              intensity: shown, grop: RepBreakdown.gropTally(reps),
+                              change: TeamProgress.change(allReps, range: range),
+                              doublePlays: RepBreakdown.doublePlays(reps),
+                              caughtStealing: RepBreakdown.caughtStealing(reps),
+                              practices: practiceDays.count,
+                              trend: TeamProgress.trend(reps),
+                              positions: RepBreakdown.byPosition(reps),
+                              playTypes: RepBreakdown.byPlayType(reps))
     }
 
     /// Compare the first and latest practice in the range

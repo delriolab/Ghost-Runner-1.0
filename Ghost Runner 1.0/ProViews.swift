@@ -839,6 +839,18 @@ struct DayReportView: View {
 
     private var tally: RepTally { RepBreakdown.gropTally(scoped) }
 
+    /// What the Share button sends
+    private var report: PracticeReport {
+        let scoped = scoped
+        return PracticeReport(title: scope.title,
+                              when: day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                              intensity: shown, grop: RepBreakdown.gropTally(scoped),
+                              doublePlays: RepBreakdown.doublePlays(scoped),
+                              caughtStealing: RepBreakdown.caughtStealing(scoped),
+                              positions: RepBreakdown.byPosition(scoped),
+                              playTypes: RepBreakdown.byPlayType(scoped))
+    }
+
     private var rows: [RepBreakdown.Row] {
         switch breakdown {
         case .position: RepBreakdown.byPosition(scoped)
@@ -930,6 +942,13 @@ struct DayReportView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle(day.formatted(.dateTime.weekday(.abbreviated).month().day()))
+        .toolbar {
+            if !scoped.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    ShareReportButton(report: report)
+                }
+            }
+        }
         .onAppear { facts = reps.facts }
         .onChange(of: reps.count) { facts = reps.facts }
         .navigationBarTitleDisplayMode(.inline)
