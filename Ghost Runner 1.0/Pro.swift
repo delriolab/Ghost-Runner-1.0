@@ -810,19 +810,53 @@ enum RepBreakdown {
 final class ProStore {
     static let shared = ProStore()
 
+    /// The app's iCloud container (added under Signing & Capabilities → iCloud → CloudKit)
+    static let iCloudContainer = "iCloud.ghostrunner-llc.Ghost-Runner-1-0"
+
+    /// iCloud is only tried when the build says the iCloud capability is set up (the GRICloudSync
+    /// Info.plist key). Asking for a container the app isn't signed for doesn't fail politely: iOS
+    /// stops the app. So without the key, Pro keeps its data on the phone as before.
+    static var iCloudSetUp: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "GRICloudSync") as? Bool == true
+    }
+
     private var opened: ModelContainer?
     private let inMemory: Bool
+    /// True when the database opened with iCloud backup and sync
+    private(set) var backsUpToICloud = false
 
     init(inMemory: Bool = false) {
         self.inMemory = inMemory
     }
 
-    /// nil if the database can't be opened; Pro then simply doesn't record
+    /// nil if the database can't be opened; Pro then simply doesn't record.
+    /// Backs up and syncs through the person's private iCloud when the app has the iCloud capability;
+    /// otherwise (or if that fails) it's the same database kept on this phone only, as before.
     var container: ModelContainer? {
         if let opened { return opened }
-        let config = ModelConfiguration("GhostRunnerPro", isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
-        opened = try? ModelContainer(for: Player.self, Rep.self, Team.self, configurations: config)
+        let schema = Schema([Player.self, Rep.self, Team.self])
+        if !inMemory, Self.iCloudSetUp {
+            let cloud = ModelConfiguration("GhostRunnerPro", schema: schema,
+                                           cloudKitDatabase: .private(Self.iCloudContainer))
+            if let container = try? ModelContainer(for: schema, configurations: cloud) {
+                opened = container
+                backsUpToICloud = true
+                return container
+            }
+        }
+        let local = ModelConfiguration("GhostRunnerPro", schema: schema, isStoredInMemoryOnly: inMemory,
+                                       cloudKitDatabase: .none)
+        opened = try? ModelContainer(for: schema, configurations: local)
         return opened
+    }
+
+    /// For Settings: whether reps are being backed up, and if not, why
+    var backupStatus: String {
+        guard container != nil else { return "Pro data isn\u{2019}t available" }
+        if !backsUpToICloud { return "On this iPhone only" }
+        return FileManager.default.ubiquityIdentityToken == nil
+            ? "Sign in to iCloud in Settings to back up"
+            : "Backed up to iCloud"
     }
 
     func teams() -> [Team] {

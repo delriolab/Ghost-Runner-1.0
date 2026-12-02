@@ -52,6 +52,21 @@ struct SettingsView: View {
                     .padding(.horizontal, 16)
 
                 if proEnabled {
+                    HStack(spacing: 12) {
+                        Image(systemName: ProStore.shared.backsUpToICloud ? "icloud" : "iphone")
+                            .foregroundStyle(Theme.label)
+                        Text("Backup")
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(ProStore.shared.backupStatus)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.label)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .card()
+
                     VStack(spacing: 0) {
                         Toggle(isOn: $voiceEnabled) {
                             Text("Voice logging")
