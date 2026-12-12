@@ -36,6 +36,9 @@ struct VoiceCommand: Equatable {
     var drill: String? = nil
     /// "Routine", "pressure", "hair on fire"
     var intensity: Intensity? = nil
+    /// Said (at least partly) before the bat strike that started the current rep: a fielder or play
+    /// in it is for the new rep, a "safe" or "error" for the one before
+    var beforeStrike = false
 }
 
 enum VoiceCommandParser {

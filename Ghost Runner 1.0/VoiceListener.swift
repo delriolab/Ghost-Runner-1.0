@@ -37,6 +37,10 @@ final class VoiceListener: ObservableObject {
     private var settle: Task<Void, Never>?
     /// Ignores results from a call that has already been replaced
     private var callID = 0
+    /// Whether any words have come in for the current call
+    private var heardInCall = false
+    /// The call that was underway at the last bat strike
+    private var strikeCallID: Int?
     private var observers: [NSObjectProtocol] = []
     private let speaker = AVSpeechSynthesizer()
     private let speakerDone = SpeechDone()
@@ -109,9 +113,21 @@ final class VoiceListener: ObservableObject {
     }
 
     /// Forget anything said so far (e.g. at the bat strike, so chatter before it doesn't count)
+    /// The bat strike. Talk from before it is forgotten, unless a call is underway: coaches call and
+    /// hit in one motion ("backhand third", crack), so that call is finished, not thrown away.
+    func batStrike() {
+        guard status == .listening, heardInCall, !speaking else {
+            newCall()
+            return
+        }
+        strikeCallID = callID
+    }
+
     func newCall() {
         guard status == .listening, let recognizer else { return }
         settle?.cancel()
+        heardInCall = false
+        strikeCallID = nil
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -179,6 +195,7 @@ final class VoiceListener: ObservableObject {
             return
         }
         settle?.cancel()
+        if texts.contains(where: { !$0.isEmpty }) { heardInCall = true }
         if isFinal {
             finishCall(texts)
             return
@@ -194,9 +211,11 @@ final class VoiceListener: ObservableObject {
     private func finishCall(_ texts: [String]) {
         let heard = texts.first { !$0.isEmpty } ?? ""
         var understood: String?
+        let beforeStrike = strikeCallID == callID
         for text in texts where !text.isEmpty {
-            if let command = VoiceCommandParser.parse(text, roster: roster) {
+            if var command = VoiceCommandParser.parse(text, roster: roster) {
                 understood = text
+                command.beforeStrike = beforeStrike
                 onCommand?(command)
                 break
             }

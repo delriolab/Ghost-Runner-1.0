@@ -44,6 +44,8 @@ struct ContentView: View {
     @AppStorage("proPlayType") private var playTypeRaw = PlayType.standard.rawValue
     @State private var pendingRep: PendingRep?
     @State private var lastLogged: Rep?
+    /// The rep logged at the last bat strike, for a "safe" or "error" said just before that strike
+    @State private var repBeforeStrike: Rep?
     /// When lastLogged was logged, so a late "safe" (or "out") can still fix it before the next rep
     @State private var lastLoggedAt: Date?
     /// Logs the open rep as an out if nothing is called in time
@@ -317,6 +319,7 @@ struct ContentView: View {
     private func startRep() {
         // The previous rep had no "safe" call: it was an out
         logPendingAsOut()
+        repBeforeStrike = proEnabled ? lastLogged : nil
         startTimer()
         guard proEnabled, let sport = path.last else { return }
         // Player names are on hold; a player picked in an earlier test build counts for the team
@@ -339,8 +342,8 @@ struct ContentView: View {
         let serial = repSerial
         lastLogged = nil
         lastLoggedAt = nil
-        // Only what's said after the bat strike counts
-        voice.newCall()
+        // A call underway as the ball is hit still counts; other talk from before the strike doesn't
+        voice.batStrike()
 
         let deadline = RepCall.outDeadline(start: Date(), runnerTime: selectedDelay)
         outTimer?.cancel()
@@ -567,6 +570,30 @@ struct ContentView: View {
                 said.append(spokenCall(fielder, playTypesApply ? type : .standard))
             }
         }
+        // "Safe" or "error" said as the next ball was hit: it's for the rep before
+        if command.beforeStrike, let action = command.action {
+            // None before it (the day's first ball): nothing to change
+            guard let rep = repBeforeStrike else {
+                if sayItBack, !said.isEmpty { voice.say(said.joined(separator: ", ")) }
+                return
+            }
+            repBeforeStrike = nil
+            switch action {
+            case .safe, .out, .error:
+                let outcome: RepOutcome = action == .safe ? .safe : action == .out ? .out : .error
+                if rep.outcome != outcome {
+                    ProStore.shared.change(rep, to: outcome)
+                    said.append(outcome.title)
+                }
+            case .undo, .skip:
+                ProStore.shared.delete(rep)
+                said.append(action == .undo ? "Undone" : "Skipped")
+            case .pause, .resume:
+                break
+            }
+            if sayItBack, !said.isEmpty { voice.say(said.joined(separator: ", ")) }
+            return
+        }
         switch command.action {
         case .safe:
             if logCall(.safe) { said.append("Safe") }
@@ -624,6 +651,7 @@ struct ContentView: View {
 
     private func clearRep() {
         outTimer?.cancel()
+        repBeforeStrike = nil
         pendingRep = nil
         lastLogged = nil
         lastLoggedAt = nil
