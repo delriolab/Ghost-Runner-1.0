@@ -34,7 +34,13 @@ final class VoiceListener: ObservableObject {
     static let bluetoothMicKey = "proBluetoothMic"
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private let engine = AVAudioEngine()
+    /// Made fresh at each start, so it matches the mic as it is then (AirPods, phone, plug-in). An
+    /// engine kept across a mic switch keeps the old audio format, and iOS crashes the app on the mismatch.
+    private var engine = AVAudioEngine()
+    /// A start is underway (it waits for permission and for the mic to settle); a second one waits its turn
+    private var starting = false
+    /// Restarts right after starting, counted so a mic that keeps flipping can't loop forever
+    private var quickRestarts = 0
     private let sink = BufferSink()
     private var task: SFSpeechRecognitionTask?
     private var settle: Task<Void, Never>?
@@ -58,7 +64,9 @@ final class VoiceListener: ObservableObject {
     // MARK: Start and stop
 
     func start() async {
-        guard status != .listening else { return }
+        guard status != .listening, !starting else { return }
+        starting = true
+        defer { starting = false }
         wanted = true
         let allowed = await Self.authorize()
         // stop() may have run while waiting for permission
@@ -83,12 +91,24 @@ final class VoiceListener: ObservableObject {
             try session.setActive(true)
             if bluetoothMic, let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
                 try? session.setPreferredInput(headset)
+                // The switch to the headset's mic finishes a moment later
+                try? await Task.sleep(for: .milliseconds(400))
+                guard wanted else { return }
             }
 
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            engine = AVAudioEngine()
             let input = engine.inputNode
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0),
-                             block: Self.tapBlock(sink))
+            // Mid-switch the mic can report no format at all; installing a tap then crashes, so wait for it
+            var format = input.outputFormat(forBus: 0)
+            for _ in 0..<5 where format.sampleRate <= 0 || format.channelCount == 0 {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard wanted else { return }
+                format = input.outputFormat(forBus: 0)
+            }
+            guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(sink))
             engine.prepare()
             try engine.start()
         } catch {
@@ -248,8 +268,13 @@ final class VoiceListener: ObservableObject {
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                             queue: .main) { [weak self] _ in
             Task { @MainActor in
-                // Starting changes the route itself; only react to later changes (headphones, speaker)
-                guard let self, Date().timeIntervalSince(self.startedAt) > 2 else { return }
+                guard let self else { return }
+                // Starting changes the route itself; react to later changes (AirPods in or out), or to one
+                // that stopped the mic (a few times at most, so a flipping route can't loop)
+                let sinceStart = Date().timeIntervalSince(self.startedAt)
+                if sinceStart > 10 { self.quickRestarts = 0 }
+                guard sinceStart > 2 || (!self.engine.isRunning && self.quickRestarts < 3) else { return }
+                if sinceStart <= 2 { self.quickRestarts += 1 }
                 self.restart(onlyIf: true)
             }
         })
@@ -277,7 +302,7 @@ final class VoiceListener: ObservableObject {
     }
 
     /// Hands microphone audio to the current request (called on the audio thread)
-    private final class BufferSink: @unchecked Sendable {
+    nonisolated private final class BufferSink: @unchecked Sendable {
         private let lock = NSLock()
         private var _request: SFSpeechAudioBufferRecognitionRequest?
 
