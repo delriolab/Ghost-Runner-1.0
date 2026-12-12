@@ -39,10 +39,7 @@ struct TeamProgressView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // One filter row above everything it scopes
-                Picker("Date range", selection: $range) {
-                    ForEach(TeamProgress.Range.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                PillPicker(options: TeamProgress.Range.allCases, selection: $range, title: \.rawValue)
                 IntensityPicker(available: available, selection: Binding(get: { shown }, set: { bucket = $0 }))
 
                 if reps.isEmpty {
@@ -272,10 +269,7 @@ struct TeamProgressView: View {
                 }
                 .background(Theme.cardPressed, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
 
-                Picker("Compare by", selection: $grouping) {
-                    ForEach(TeamProgress.Grouping.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                PillPicker(options: TeamProgress.Grouping.allCases, selection: $grouping, title: \.rawValue)
 
                 // Legend: two series, so identity never rests on color alone
                 HStack(spacing: 16) {

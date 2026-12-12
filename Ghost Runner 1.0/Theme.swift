@@ -61,6 +61,38 @@ struct SectionHeader: View {
     }
 }
 
+/// A row of options where the picked one is a filled cyan pill, like Routine / Pressure / Hair on fire
+/// on the training screen. Used for every "switch the view" control so they all look the same.
+struct PillPicker<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let title: (Value) -> String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.self) { option in
+                let selected = option == selection
+                Button {
+                    selection = option
+                } label: {
+                    Text(title(option))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? Theme.onAccent : Theme.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(selected ? Theme.accent : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Theme.card, in: Capsule())
+    }
+}
+
 /// Dims a custom-drawn button while it is pressed.
 struct PressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

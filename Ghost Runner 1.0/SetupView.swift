@@ -121,6 +121,11 @@ struct SetupView: View {
                     ? "\(timeCaption), \(bigNumber) seconds left"
                     : "\(timeCaption), \(bigNumber) seconds\(paused ? ", paused" : "")")
 
+                // Pro: who's fielding and the play, big enough to read from where the coach hits
+                if let pro {
+                    FieldingBanner(fielder: pro.fielder.wrappedValue, playType: pro.playType?.wrappedValue)
+                }
+
                 VStack(spacing: 0) {
                     PickerRow(label: times.categoryLabel, options: times.categories, selection: $category)
                     Rectangle()

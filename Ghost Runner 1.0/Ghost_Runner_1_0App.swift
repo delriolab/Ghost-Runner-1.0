@@ -12,11 +12,17 @@ struct Ghost_Runner_1_0App: App {
     init() {
         // Touch the singleton at launch so the audio session and buzzer.wav are ready before the first buzz
         _ = SoundPlayer.shared
+        // Who has Pro: checked now and kept up to date as purchases, renewals and expiries come in
+        ProSubscription.shared.start()
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // iPad: one comfortable column in the middle instead of rows stretched edge to edge
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .background(Theme.background.ignoresSafeArea())
                 // Always dark; chalk keeps system controls (back button, toolbar) off the accent color
                 .preferredColorScheme(.dark)
                 .tint(Theme.text)

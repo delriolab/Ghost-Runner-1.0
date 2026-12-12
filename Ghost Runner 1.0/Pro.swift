@@ -8,7 +8,8 @@ import SwiftData
 // unless Pro is on, so the free app trains exactly as before.
 
 enum ProAccess {
-    /// Until the subscription exists, a test switch in Settings
+    /// Pro on or off (Settings). Only a subscriber or tester can turn it on; ProSubscription turns it
+    /// on after a purchase and off when a subscription lapses.
     static let enabledKey = "proEnabled"
 }
 

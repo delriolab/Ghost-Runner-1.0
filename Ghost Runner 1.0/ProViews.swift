@@ -109,6 +109,33 @@ struct FielderCard: View {
     }
 }
 
+/// "SHORTSTOP · BACKHAND" under the timer: readable from home plate, so the coach can check who's
+/// up and the play without walking to the phone
+struct FieldingBanner: View {
+    /// Fielder.rawValue
+    let fielder: String
+    /// PlayType.rawValue in Home to 1st; nil in other drills
+    let playType: String?
+
+    private var text: String {
+        let who = Fielder(rawValue: fielder)
+        let name = who.position?.title ?? who.title
+        guard let type = playType.flatMap(PlayType.init(rawValue:)) else { return name.uppercased() }
+        return "\(name) · \(type.title)".uppercased()
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.title2.weight(.heavy))
+            .tracking(1)
+            .foregroundStyle(Theme.accent)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Fielding: \(text.lowercased())")
+    }
+}
+
 /// The mic line, then "Logged … Undo" once a rep is logged (calls are by voice; no buttons to tap)
 struct OutcomeBar: View {
     let pro: ProTraining
@@ -178,10 +205,7 @@ struct RepHistoryView: View {
     var body: some View {
         List {
             Section {
-                Picker("Show", selection: $group) {
-                    ForEach(Group.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                PillPicker(options: Group.allCases, selection: $group, title: \.rawValue)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
@@ -788,10 +812,7 @@ struct IntensityPicker: View {
 
     var body: some View {
         if available.count > 1 {
-            Picker("Intensity", selection: $selection) {
-                ForEach(available) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            PillPicker(options: available, selection: $selection, title: \.title)
         } else if let only = available.first {
             Text("All reps here were \(only.title.lowercased())")
                 .font(.caption)
@@ -925,10 +946,7 @@ struct DayReportView: View {
             }
 
             Section {
-                Picker("Breakdown", selection: $breakdown) {
-                    ForEach(Breakdown.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                PillPicker(options: Breakdown.allCases, selection: $breakdown, title: \.rawValue)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
 
