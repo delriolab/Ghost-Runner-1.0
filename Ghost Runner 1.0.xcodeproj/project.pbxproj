@@ -397,8 +397,9 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app requires Bluetooth to connect to Ghost runner impact sensor";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ghost Runner Pro listens for your calls (\"Jake, out\") to log reps hands-free.";
+				INFOPLIST_KEY_CFBundleDisplayName = "Ghost Runner";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Ghost Runner uses Bluetooth to connect to your Ghost Runner puck.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ghost Runner Pro listens for your calls (\"short\", \"backhand\", \"safe\") to log reps hands-free.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ghost Runner Pro turns your calls into logged reps. Recognition runs on your iPhone when supported.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -444,8 +445,9 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This app requires Bluetooth to connect to Ghost runner impact sensor";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ghost Runner Pro listens for your calls (\"Jake, out\") to log reps hands-free.";
+				INFOPLIST_KEY_CFBundleDisplayName = "Ghost Runner";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Ghost Runner uses Bluetooth to connect to your Ghost Runner puck.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ghost Runner Pro listens for your calls (\"short\", \"backhand\", \"safe\") to log reps hands-free.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ghost Runner Pro turns your calls into logged reps. Recognition runs on your iPhone when supported.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
