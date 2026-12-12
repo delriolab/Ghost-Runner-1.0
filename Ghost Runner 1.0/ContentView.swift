@@ -34,6 +34,7 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
+    @AppStorage(VoiceListener.bluetoothMicKey) private var bluetoothMic = false
     /// Private training: "" for the team, or a player profile's id
     @AppStorage("proProfile") private var profileRaw = ""
     /// Who reps are for: "team:<id>", "player:<id>", or "" (a team with no name yet, listed by level)
@@ -112,6 +113,12 @@ struct ContentView: View {
         }
         .onChange(of: proEnabled) { clearRep() }
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
+        // Switching the mic takes a fresh start
+        .onChange(of: bluetoothMic) {
+            guard shouldListen else { return }
+            updateListening(false)
+            updateListening(true)
+        }
         .onChange(of: baseballDrill) { _, drill in drillChanged(to: drill) }
         .onChange(of: softballDrill) { _, drill in drillChanged(to: drill) }
         .onAppear {

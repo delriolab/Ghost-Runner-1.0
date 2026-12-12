@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proVoice") private var voiceEnabled = true
     @AppStorage("proSayItBack") private var sayItBack = true
+    @AppStorage(VoiceListener.bluetoothMicKey) private var bluetoothMic = false
     @State private var showVoiceLog = false
     @State private var showPaywall = false
     @State private var showManage = false
@@ -139,6 +140,20 @@ struct SettingsView: View {
                                 .foregroundStyle(Theme.text)
                         }
                         .frame(minHeight: 52)
+                        .disabled(!voiceEnabled)
+                        Rectangle()
+                            .fill(Theme.divider)
+                            .frame(height: 0.5)
+                        Toggle(isOn: $bluetoothMic) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Listen through AirPods")
+                                    .foregroundStyle(Theme.text)
+                                Text("Coach\u{2019}s ear: the buzzer plays only in your AirPods or headset")
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.label)
+                            }
+                        }
+                        .frame(minHeight: 60)
                         .disabled(!voiceEnabled)
                     }
                     .tint(Theme.accent)

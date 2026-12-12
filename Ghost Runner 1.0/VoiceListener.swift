@@ -30,6 +30,9 @@ final class VoiceListener: ObservableObject {
     /// Quiet time that ends a call
     static let callPause: Duration = .milliseconds(700)
 
+    /// Settings: listen through a Bluetooth headset's mic (AirPods)
+    static let bluetoothMicKey = "proBluetoothMic"
+
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private let engine = AVAudioEngine()
     private let sink = BufferSink()
@@ -70,9 +73,17 @@ final class VoiceListener: ObservableObject {
         }
         do {
             let session = AVAudioSession.sharedInstance()
+            // "Bluetooth mic" on: listen through AirPods or a headset. iOS then plays all sound in that
+            // headset too (call mode), so the buzzer is heard only by the coach. Off: the phone's own
+            // or a plugged-in mic listens and Bluetooth is for sound out only.
+            let bluetoothMic = UserDefaults.standard.bool(forKey: Self.bluetoothMicKey)
             try session.setCategory(.playAndRecord, mode: .default,
-                                    options: [.defaultToSpeaker, .allowBluetoothA2DP])
+                                    options: bluetoothMic ? [.defaultToSpeaker, .allowBluetoothHFP]
+                                                          : [.defaultToSpeaker, .allowBluetoothA2DP])
             try session.setActive(true)
+            if bluetoothMic, let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
+                try? session.setPreferredInput(headset)
+            }
 
             let input = engine.inputNode
             input.removeTap(onBus: 0)
