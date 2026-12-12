@@ -818,7 +818,12 @@ final class ProStore {
     /// Info.plist key). Asking for a container the app isn't signed for doesn't fail politely: iOS
     /// stops the app. So without the key, Pro keeps its data on the phone as before.
     static var iCloudSetUp: Bool {
-        Bundle.main.object(forInfoDictionaryKey: "GRICloudSync") as? Bool == true
+        #if targetEnvironment(simulator)
+        // Simulator builds for testing aren't signed for iCloud
+        return false
+        #else
+        return Bundle.main.object(forInfoDictionaryKey: "GRICloudSync") as? Bool == true
+        #endif
     }
 
     private var opened: ModelContainer?
