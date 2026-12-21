@@ -216,6 +216,11 @@ struct PickerRow: View {
     var badge: (String) -> String? = { _ in nil }
 
     @State private var showingList = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The bottom-half list's height: every option if it fits, else it scrolls. Kept to the lower part
+    /// of the screen so a phone mount covering the top doesn't hide it.
+    private var sheetHeight: CGFloat { min(CGFloat(options.count) * 48 + 40, 380) }
 
     private func title(_ option: String) -> String {
         badge(option).map { "\(option) · \($0)" } ?? option
@@ -251,10 +256,13 @@ struct PickerRow: View {
         .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(label)
         .accessibilityValue(title(selection))
-        // Opens above or below the row, wherever there's more room
+        // iPhone: slides up from the bottom (a mount can cover the top of the screen, where a
+        // drop-down would open). iPad: a drop-down beside the row.
         .popover(isPresented: $showingList) {
             optionList
-                .presentationCompactAdaptation(.popover)   // a drop-down on iPhone too, not a sheet
+                .presentationCompactAdaptation(.sheet)
+                .presentationDetents([.height(sheetHeight)])
+                .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.card)
         }
     }
@@ -266,7 +274,8 @@ struct PickerRow: View {
         .scrollBounceBehavior(.basedOnSize)
         // Asks for enough height to show every option, but may shrink (and scroll from the top)
         // when there's less room, instead of clipping the first one
-        .frame(width: 320)
+        .padding(.top, sizeClass == .compact ? 14 : 0)
+        .frame(width: sizeClass == .compact ? nil : 320)
         .frame(idealHeight: min(CGFloat(options.count) * 52 + 12, 460), maxHeight: 460)
     }
 
