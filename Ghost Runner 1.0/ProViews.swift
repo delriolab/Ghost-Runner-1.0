@@ -21,11 +21,20 @@ struct ProTraining {
     var fielderOptions: [Fielder]
     /// The play called (Home to 1st only); nil in other drills
     var playType: Binding<String>?
+    /// Backyard distances (Home to 1st only); nil in other drills
+    var backyard: BackyardSetting? = nil
     /// "6 · Shortstop · Out" once logged, until the next rep starts
     var lastLogged: String?
     /// Voice logging state; nil when voice is off
     var voice: VoiceDisplay?
     var onUndo: () -> Void
+}
+
+/// Backyard on or off and the two measured distances, in feet
+struct BackyardSetting {
+    var isOn: Binding<Bool>
+    var toFielder: Binding<Int>
+    var throwFeet: Binding<Int>
 }
 
 /// The microphone line on the training screen

@@ -296,6 +296,52 @@ enum CallChange {
 /// Who fields in each drill. Home to 2nd, Home to 3rd, 2nd to Home and Tag up are throws from the
 /// outfield, so they're simply "Outfield". Delivery + Pop has its own pick (the catcher to start) and
 /// every other drill uses the coach's called position, so switching drills never leaves the wrong one up.
+/// Backyard: the Home to 1st time scaled down to a small space, from two distances the coach measures.
+///
+/// A full-field time is three parts: the ball's trip from the bat to the fielder, fielding and getting
+/// rid of it, and the throw to first. In a backyard only the two trips get shorter, so they're worked out
+/// again at the level's ball and throw speeds, and the fielding-and-transfer part stays as it was.
+/// Field distances and speeds are for a 90-ft field and scale with the level's base length (bigger
+/// field, bigger kids), so the full-field trips take the same time at every level.
+enum Backyard {
+    /// Home plate to where each infielder plays, on a 90-ft field
+    static let fielderFeet90: [Position: Double] = [
+        .pitcher: 60, .catcher: 10, .first: 100, .second: 135, .shortstop: 140, .third: 110,
+    ]
+    /// Each infielder's throw to first, on a 90-ft field
+    static let throwFeet90: [Position: Double] = [
+        .pitcher: 70, .catcher: 90, .first: 15, .second: 75, .shortstop: 125, .third: 127,
+    ]
+    /// Average ground ball and infield throw on a 90-ft field, ft/s (about 51 and 72 mph)
+    static let ballSpeed90 = 75.0
+    static let throwSpeed90 = 105.0
+    /// Fielding and transfer never take less than this
+    static let minimumTransfer = 0.6
+
+    /// The base length in an age group's name, "9U–10U (46/65)" → 65; softball fields are 60 ft
+    static func baseFeet(sport: Sport, category: String) -> Double {
+        guard sport == .baseball,
+              let slash = category.lastIndex(of: "/"), let close = category.lastIndex(of: ")"), slash < close,
+              let feet = Double(category[category.index(after: slash)..<close]) else { return 60 }
+        return feet
+    }
+
+    /// The backyard time, to a tenth: `full` is the level's Home to 1st time; the position is who's
+    /// fielding (shortstop when it's the whole team or an outfielder). Distances longer than the real
+    /// ones count as the real ones, so the time never goes above `full`.
+    static func time(full: Double, position: Position?, sport: Sport, category: String,
+                     toFielder: Double, throwFeet: Double) -> Double {
+        let spot = position.flatMap { fielderFeet90[$0] != nil ? $0 : nil } ?? .shortstop
+        let scale = baseFeet(sport: sport, category: category) / 90
+        let fieldBall = fielderFeet90[spot]! * scale, fieldThrow = throwFeet90[spot]! * scale
+        let ballSpeed = ballSpeed90 * scale, throwSpeed = throwSpeed90 * scale
+        let transfer = max(full - fieldBall / ballSpeed - fieldThrow / throwSpeed, minimumTransfer)
+        let seconds = transfer + min(max(toFielder, 0), fieldBall) / ballSpeed
+            + min(max(throwFeet, 0), fieldThrow) / throwSpeed
+        return min((seconds * 10).rounded() / 10, full)
+    }
+}
+
 enum DrillFielding {
     static let outfieldDrills: Set = ["Home to 2nd", "Home to 3rd", "2nd to Home", "Tag up"]
 

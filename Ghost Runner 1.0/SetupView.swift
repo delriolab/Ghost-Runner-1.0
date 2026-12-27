@@ -34,7 +34,13 @@ struct SetupView: View {
         return String(format: customTimeEnabled ? "%.2f" : "%.1f", selectedTime)
     }
 
-    private var timeCaption: String { customTimeEnabled ? "Custom time" : "Ghost runner time" }
+    private var timeCaption: String {
+        if customTimeEnabled { return "Custom time" }
+        if let backyard = pro?.backyard, backyard.isOn.wrappedValue {
+            return "Backyard time · \(backyard.toFielder.wrappedValue) ft / \(backyard.throwFeet.wrappedValue) ft throw"
+        }
+        return "Ghost runner time"
+    }
 
 
     /// Last second of the countdown turns red, like the website's "hot" clock
@@ -145,6 +151,11 @@ struct SetupView: View {
                 if let pro {
                     FielderCard(trainingFor: pro.trainingFor, trainingOptions: pro.trainingOptions,
                                 fielder: pro.fielder, options: pro.fielderOptions, playType: pro.playType)
+                }
+
+                if let backyard = pro?.backyard {
+                    BackyardCard(setting: backyard)
+                        .opacity(customTimeEnabled ? 0.4 : 1)
                 }
 
                 CustomTimeCard(isOn: $customTimeEnabled, time: $customTime)
@@ -477,6 +488,93 @@ private struct LowBatteryBanner: View {
 }
 
 /// Lets each coach dial in their own time instead of the table's.
+/// Pro, Home to 1st: the time scaled to a small space from two measured distances (see Backyard)
+private struct BackyardCard: View {
+    let setting: BackyardSetting
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: setting.isOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Backyard")
+                        .foregroundStyle(Theme.label)
+                    Text("Game pressure in a small space")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.label.opacity(0.8))
+                }
+            }
+            .tint(Theme.accent)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 60)
+
+            if setting.isOn.wrappedValue {
+                divider
+                FeetStepper(label: "You to fielder", feet: setting.toFielder)
+                divider
+                FeetStepper(label: "Throw", feet: setting.throwFeet)
+            }
+        }
+        .card()
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Theme.divider)
+            .frame(height: 0.5)
+            .padding(.leading, 16)
+    }
+}
+
+/// "You to fielder   –  40 ft  +", in 5 ft steps
+private struct FeetStepper: View {
+    let label: String
+    @Binding var feet: Int
+    static let range = 5...200
+
+    var body: some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(Theme.label)
+            Spacer()
+            step("Shorter", systemImage: "minus", by: -5)
+            Text("\(feet) ft")
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .frame(minWidth: 72)
+            step("Longer", systemImage: "plus", by: 5)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(minHeight: 56)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(feet) feet")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: feet = min(feet + 5, Self.range.upperBound)
+            case .decrement: feet = max(feet - 5, Self.range.lowerBound)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func step(_ label: String, systemImage: String, by change: Int) -> some View {
+        let atLimit = change < 0 ? feet <= Self.range.lowerBound : feet >= Self.range.upperBound
+        return Button(label, systemImage: systemImage) {
+            feet = min(max(feet + change, Self.range.lowerBound), Self.range.upperBound)
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3.weight(.semibold))
+        .foregroundStyle(atLimit ? Theme.label : Theme.accent)
+        .frame(width: 52, height: 44)
+        .background(Theme.background, in: Capsule())
+        .contentShape(Capsule())
+        .buttonRepeatBehavior(.enabled)
+        .disabled(atLimit)
+    }
+}
+
 private struct CustomTimeCard: View {
     @Binding var isOn: Bool
     @Binding var time: Double

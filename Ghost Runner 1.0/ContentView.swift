@@ -34,6 +34,10 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
+    /// Backyard: Home to 1st scaled to two measured distances (feet)
+    @AppStorage("proBackyard") private var backyardOn = false
+    @AppStorage("proBackyardFielder") private var backyardFielder = 40
+    @AppStorage("proBackyardThrow") private var backyardThrow = 30
     @AppStorage(VoiceListener.bluetoothMicKey) private var bluetoothMic = false
     /// Private training: "" for the team, or a player profile's id
     @AppStorage("proProfile") private var profileRaw = ""
@@ -193,12 +197,23 @@ struct ContentView: View {
         path.last ?? Sport(rawValue: savedSport) ?? .baseball
     }
 
-    /// The coach's custom time when it's switched on, otherwise the standard time from the table
+    /// The coach's custom time when it's switched on; else the backyard time (Pro, Home to 1st);
+    /// otherwise the standard time from the table
     private var selectedTime: Double? {
         if customTimeEnabled, customTime > 0 {
             return customTime
         }
+        if backyardApplies, let full = standardTime {
+            return Backyard.time(full: full, position: currentFielder.position, sport: currentSport,
+                                 category: category(for: currentSport),
+                                 toFielder: Double(backyardFielder), throwFeet: Double(backyardThrow))
+        }
         return standardTime
+    }
+
+    /// Backyard only scales Home to 1st, with Pro on and no custom time
+    private var backyardApplies: Bool {
+        proEnabled && backyardOn && !customTimeEnabled && drill(for: currentSport) == PlayType.drill
     }
 
     private var standardTime: Double? {
@@ -495,6 +510,8 @@ struct ContentView: View {
             fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
             fielderOptions: fielderOptions,
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
+            backyard: drill(for: currentSport) == PlayType.drill
+                ? BackyardSetting(isOn: $backyardOn, toFielder: $backyardFielder, throwFeet: $backyardThrow) : nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
             onUndo: undoLastRep

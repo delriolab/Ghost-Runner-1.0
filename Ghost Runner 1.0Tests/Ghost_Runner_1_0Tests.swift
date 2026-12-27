@@ -1541,3 +1541,45 @@ struct ShareReportTests {
         #expect(report.doublePlays?.rateText == ".667")
     }
 }
+
+struct BackyardTests {
+    @Test func readsTheBaseLengthFromTheAgeGroup() {
+        #expect(Backyard.baseFeet(sport: .baseball, category: "9U–10U (46/65)") == 65)
+        #expect(Backyard.baseFeet(sport: .baseball, category: "High school (60/90)") == 90)
+        #expect(Backyard.baseFeet(sport: .softball, category: "High school") == 60)
+    }
+
+    @Test func shrinksOnlyTheTrips() {
+        // High school shortstop: 4.3 on the field; 40 ft to the fielder and a 30 ft throw
+        let t = Backyard.time(full: 4.3, position: .shortstop, sport: .baseball, category: "High school (60/90)",
+                              toFielder: 40, throwFeet: 30)
+        // transfer 4.3 - 140/75 - 125/105 = 1.24; + 40/75 + 30/105 = 2.06
+        #expect(t == 2.1)
+    }
+
+    @Test func smallerFieldsMeanSlowerBallsAndThrows() {
+        let hs = Backyard.time(full: 4.2, position: .shortstop, sport: .baseball, category: "High school (60/90)",
+                               toFielder: 40, throwFeet: 30)
+        let tenU = Backyard.time(full: 4.2, position: .shortstop, sport: .baseball, category: "9U–10U (46/65)",
+                                 toFielder: 40, throwFeet: 30)
+        #expect(tenU > hs)   // the same 40 ft takes a 10-year-old's grounder and throw longer
+    }
+
+    @Test func neverLongerThanTheFieldTime() {
+        let t = Backyard.time(full: 4.3, position: .third, sport: .baseball, category: "High school (60/90)",
+                              toFielder: 200, throwFeet: 200)
+        #expect(t == 4.3)
+        let tiny = Backyard.time(full: 4.3, position: .shortstop, sport: .baseball, category: "High school (60/90)",
+                                 toFielder: 5, throwFeet: 5)
+        #expect(tiny >= Backyard.minimumTransfer)
+    }
+
+    @Test func wholeTeamAndOutfieldUseShortstop() {
+        let ss = Backyard.time(full: 4.3, position: .shortstop, sport: .baseball, category: "High school (60/90)",
+                               toFielder: 40, throwFeet: 30)
+        #expect(Backyard.time(full: 4.3, position: nil, sport: .baseball, category: "High school (60/90)",
+                              toFielder: 40, throwFeet: 30) == ss)
+        #expect(Backyard.time(full: 4.3, position: .center, sport: .baseball, category: "High school (60/90)",
+                              toFielder: 40, throwFeet: 30) == ss)
+    }
+}
