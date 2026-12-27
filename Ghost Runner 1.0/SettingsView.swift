@@ -376,7 +376,7 @@ struct VoiceCommandsView: View {
             ("\u{201C}error\u{201D}", "An error"),
             ("\u{201C}out\u{201D}", "Optional: logs the out right away"),
         ]),
-        Group(title: "Play (Home to 1st)", note: "Stays when the fielder changes.", rows: [
+        Group(title: "Play (Home to 1st, players)", note: "For individual players only; team practice tracks positions. Stays when the fielder changes.", rows: [
             ("\u{201C}straight up\u{201D}, \u{201C}on the run\u{201D}, \u{201C}backhand\u{201D}, \u{201C}one hand\u{201D}", "Play type"),
             ("\u{201C}turn two\u{201D}, \u{201C}roll it\u{201D} + where", "Double play: 5 is 5-4-3, 6 is 6-4-3, 4 is 4-6-3, 3 is 3-6-4"),
         ]),

@@ -333,7 +333,7 @@ struct ContentView: View {
         let saved = currentFielder
         let pending = PendingRep(
             fielder: saved.playerID == nil ? saved : .team,
-            playType: currentPlayType,
+            playType: activePlayType,
             profileID: currentProfileID,
             teamID: currentTeamID,
             players: ProStore.shared.players(),
@@ -400,10 +400,14 @@ struct ContentView: View {
     /// The play called last; it sticks until another is called
     private var currentPlayType: PlayType { PlayType(rawValue: playTypeRaw) ?? .standard }
 
-    /// Play types are called in Home to 1st only
+    /// Play types are called in Home to 1st only, and only when training a player: team drills move
+    /// too fast to call the play every rep, so team practice tracks positions only (for now)
     private var playTypesApply: Bool {
-        path.last.map { drill(for: $0) == PlayType.drill } ?? false
+        currentProfileID != nil && (path.last.map { drill(for: $0) == PlayType.drill } ?? false)
     }
+
+    /// The play a rep gets: the one called where play types apply, otherwise straight up
+    private var activePlayType: PlayType { playTypesApply ? currentPlayType : .standard }
 
     /// Who reps are for on this sport's screen: its named teams, then players. A plain "Team" (reps
     /// listed by level) only shows while the sport has no named team.
@@ -568,10 +572,10 @@ struct ContentView: View {
 
         if named != nil || playType != nil {
             let (fielder, type) = CallChange.apply(fielder: named, playType: playType,
-                                                   to: (current, currentPlayType))
+                                                   to: (current, activePlayType))
             // "Turn two" with an outfielder up waits for the number that says where it starts
             if let playType, type != playType { said.append("Turn two") }
-            if fielder != current || type != currentPlayType {
+            if fielder != current || type != activePlayType {
                 setCall(fielder: fielder, playType: type)
                 // Play types only exist in Home to 1st; elsewhere just the fielder is said back
                 said.append(spokenCall(fielder, playTypesApply ? type : .standard))
@@ -625,7 +629,7 @@ struct ContentView: View {
     private func pickFielder(_ raw: String) {
         let fielder = Fielder(rawValue: raw)
         guard fieldingKind != .outfield else { return }
-        setCall(fielder: fielder, playType: currentPlayType.allowed(for: fielder.position) ? currentPlayType : .standard)
+        setCall(fielder: fielder, playType: activePlayType.allowed(for: fielder.position) ? activePlayType : .standard)
     }
 
     /// Picked from the Play list
