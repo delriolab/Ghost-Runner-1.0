@@ -11,6 +11,11 @@ enum ProAccess {
     /// Pro on or off (Settings). Only a subscriber or tester can turn it on; ProSubscription turns it
     /// on after a purchase and off when a subscription lapses.
     static let enabledKey = "proEnabled"
+
+    /// Release builds (the Xcode Cloud "Release" workflow writes GRHidePro into Info.plist) leave Pro
+    /// out completely until it launches: no Defensive Analytics, no Pro settings, no subscription
+    /// screen, so App Store customers and App Review see only the basic app. Beta builds keep Pro.
+    static let hidden = Bundle.main.object(forInfoDictionaryKey: "GRHidePro") as? Bool == true
 }
 
 /// When a rep is decided. Only "safe" needs calling; a rep with no call is an out ("out" also works).

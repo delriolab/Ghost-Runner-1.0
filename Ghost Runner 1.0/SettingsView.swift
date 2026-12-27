@@ -40,6 +40,8 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.label)
                     .padding(.horizontal, 16)
 
+                // Release builds leave Pro out entirely until it launches (ProAccess.hidden)
+                if !ProAccess.hidden {
                 SectionHeader("Ghost Runner Pro")
                     .padding(.top, 16)
 
@@ -210,6 +212,7 @@ struct SettingsView: View {
                             .padding(.horizontal, 16)
                     }
                 }
+                }
 
                 if Self.showsDeveloper {
                 SectionHeader("Developer")
@@ -322,7 +325,7 @@ struct SettingsView: View {
         #if DEBUG
         return true
         #else
-        return ProSubscription.shared.access == .tester
+        return !ProAccess.hidden && ProSubscription.shared.access == .tester
         #endif
     }
 
