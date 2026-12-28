@@ -307,6 +307,8 @@ enum CallChange {
 enum Backyard {
     /// The drills it scales
     static let drills: Set = [PlayType.drill, thirdToHome]
+    /// Who can field in a backyard: the four infield spots, in scorebook order
+    static let positions: [Position] = [.first, .second, .third, .shortstop]
     static let thirdToHome = "3rd to Home"
 
     /// Home plate to where each infielder plays, on a 90-ft field: normal depth for Home to 1st,

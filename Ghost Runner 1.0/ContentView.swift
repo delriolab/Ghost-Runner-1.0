@@ -119,7 +119,12 @@ struct ContentView: View {
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
         // Backyard has no Hair on fire (it's hair on fire by design): Pressure instead
         .onChange(of: backyardApplies, initial: true) { _, on in
-            if on, intensity == .hairOnFire { intensity = .pressure }
+            guard on else { return }
+            if intensity == .hairOnFire { intensity = .pressure }
+            // Only the four infielders field in a backyard; anyone else hands over to short
+            if !(currentFielder.position.map(Backyard.positions.contains) ?? false) {
+                setCall(fielder: .position(.shortstop), playType: activePlayType.allowed(for: .shortstop) ? activePlayType : .standard)
+            }
         }
         // Switching the mic takes a fresh start
         .onChange(of: bluetoothMic) {
@@ -488,9 +493,10 @@ struct ContentView: View {
         }
     }
 
-    /// The Fielding list for the current drill
+    /// The Fielding list for the current drill (Backyard: the four infielders)
     private var fielderOptions: [Fielder] {
-        fieldingKind == .outfield ? [.outfield] : [.team] + Position.allCases.map(Fielder.position)
+        if backyardApplies { return Backyard.positions.map(Fielder.position) }
+        return fieldingKind == .outfield ? [.outfield] : [.team] + Position.allCases.map(Fielder.position)
     }
 
     /// The coach named the fielder and/or the play: they stay the pick, and count for the open rep
@@ -578,13 +584,16 @@ struct ContentView: View {
             said.append(level.title)
         }
         if let drill = command.drill, let sport = path.last, drill != self.drill(for: sport),
-           StandardTimes.table(for: sport).drills.contains(drill) {
+           StandardTimes.table(for: sport).drills.contains(drill),
+           !backyardApplies || Backyard.drills.contains(drill) {   // Backyard: its two drills only
             drillBinding(for: sport).wrappedValue = drill
             said.append(Self.spokenDrill(drill))
         }
         let current = currentFielder
-        // Outfield drills are always the outfield; a called position doesn't apply there
-        let named = fieldingKind == .outfield ? nil : command.fielder
+        // Outfield drills are always the outfield; a called position doesn't apply there. In Backyard only
+        // the four infielders do.
+        var named = fieldingKind == .outfield ? nil : command.fielder
+        if backyardApplies, let who = named, !(who.position.map(Backyard.positions.contains) ?? false) { named = nil }
         var playType = playTypesApply ? command.playType : nil
         // "Turn two" alone, then a number: that number's double play
         if named != nil, playType == nil, playTypesApply, let at = turnTwoAt,

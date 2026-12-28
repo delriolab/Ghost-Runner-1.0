@@ -143,7 +143,10 @@ struct SetupView: View {
                         .fill(Theme.divider)
                         .frame(height: 0.5)
                         .padding(.leading, 16)
-                    PickerRow(label: "Drill", options: times.drills, selection: $drill,
+                    // Backyard covers Home to 1st and 3rd to Home only
+                    PickerRow(label: "Drill",
+                              options: backyardActive ? times.drills.filter(Backyard.drills.contains) : times.drills,
+                              selection: $drill,
                               badge: { StandardTimes.isCoachStart($0) ? "Coach start" : nil })
                 }
                 .card()
