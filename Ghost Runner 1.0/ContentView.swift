@@ -14,7 +14,17 @@ struct ContentView: View {
     // Each sport remembers its own last drill (the shared "drill" key from earlier versions seeds both)
     @AppStorage("baseballDrill") private var baseballDrill = UserDefaults.standard.string(forKey: "drill") ?? StandardTimes.defaultDrill
     @AppStorage("softballDrill") private var softballDrill = UserDefaults.standard.string(forKey: "drill") ?? StandardTimes.defaultDrill
-    @AppStorage("intensity") private var intensity: Intensity = .routine
+    @AppStorage("intensity") private var trainingIntensity: Intensity = .routine
+    /// Backyard Sessions keep their own intensity, so they never change Training's
+    @AppStorage("backyardIntensity") private var backyardIntensity: Intensity = .routine
+
+    /// The intensity of whatever is open: a Backyard Session's or Training's
+    private var intensity: Intensity {
+        get { backyardSession ? backyardIntensity : trainingIntensity }
+        nonmutating set {
+            if backyardSession { backyardIntensity = newValue } else { trainingIntensity = newValue }
+        }
+    }
     @AppStorage("customTimeEnabled") private var customTimeEnabled = false
     @AppStorage("customTime") private var customTime: Double = 0
 
@@ -103,7 +113,7 @@ struct ContentView: View {
                         sport: sport,
                         category: categoryBinding(for: sport),
                         drill: drillBinding(for: sport),
-                        intensity: $intensity,
+                        intensity: Binding(get: { intensity }, set: { intensity = $0 }),
                         customTimeEnabled: customTimeEnabledBinding,
                         customTime: $customTime,
                         selectedTime: selectedTime,
