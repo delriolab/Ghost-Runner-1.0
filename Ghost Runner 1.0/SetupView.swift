@@ -488,7 +488,8 @@ private struct LowBatteryBanner: View {
 }
 
 /// Lets each coach dial in their own time instead of the table's.
-/// Pro, Home to 1st: the time scaled to a small space from two measured distances (see Backyard)
+/// Pro, Home to 1st and 3rd to Home: the time scaled to a small space from two measured distances
+/// (see Backyard)
 private struct BackyardCard: View {
     let setting: BackyardSetting
 

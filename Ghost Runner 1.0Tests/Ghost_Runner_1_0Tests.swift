@@ -1574,6 +1574,15 @@ struct BackyardTests {
         #expect(tiny >= Backyard.minimumTransfer)
     }
 
+    @Test func thirdToHomeThrowsHomeWithTheInfieldIn() {
+        // High school shortstop drawn in: 100 ft each way. 3.4 on the field; 40 ft / 30 ft:
+        // transfer 3.4 - 100/75 - 100/105 = 1.12; + 40/75 + 30/105 = 1.94
+        let t = Backyard.time(full: 3.4, drill: "3rd to Home", position: .shortstop, sport: .baseball,
+                              category: "High school (60/90)", toFielder: 40, throwFeet: 30)
+        #expect(t == 1.9)
+        #expect(Backyard.drills == ["Home to 1st", "3rd to Home"])
+    }
+
     @Test func wholeTeamAndOutfieldUseShortstop() {
         let ss = Backyard.time(full: 4.3, position: .shortstop, sport: .baseball, category: "High school (60/90)",
                                toFielder: 40, throwFeet: 30)

@@ -204,16 +204,17 @@ struct ContentView: View {
             return customTime
         }
         if backyardApplies, let full = standardTime {
-            return Backyard.time(full: full, position: currentFielder.position, sport: currentSport,
+            return Backyard.time(full: full, drill: drill(for: currentSport), position: currentFielder.position,
+                                 sport: currentSport,
                                  category: category(for: currentSport),
                                  toFielder: Double(backyardFielder), throwFeet: Double(backyardThrow))
         }
         return standardTime
     }
 
-    /// Backyard only scales Home to 1st, with Pro on and no custom time
+    /// Backyard scales Home to 1st and 3rd to Home, with Pro on and no custom time
     private var backyardApplies: Bool {
-        proEnabled && backyardOn && !customTimeEnabled && drill(for: currentSport) == PlayType.drill
+        proEnabled && backyardOn && !customTimeEnabled && Backyard.drills.contains(drill(for: currentSport))
     }
 
     private var standardTime: Double? {
@@ -510,7 +511,7 @@ struct ContentView: View {
             fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
             fielderOptions: fielderOptions,
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
-            backyard: drill(for: currentSport) == PlayType.drill
+            backyard: Backyard.drills.contains(drill(for: currentSport))
                 ? BackyardSetting(isOn: $backyardOn, toFielder: $backyardFielder, throwFeet: $backyardThrow) : nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,

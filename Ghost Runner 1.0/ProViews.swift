@@ -21,7 +21,7 @@ struct ProTraining {
     var fielderOptions: [Fielder]
     /// The play called (Home to 1st only); nil in other drills
     var playType: Binding<String>?
-    /// Backyard distances (Home to 1st only); nil in other drills
+    /// Backyard distances (Home to 1st and 3rd to Home); nil in other drills
     var backyard: BackyardSetting? = nil
     /// "6 · Shortstop · Out" once logged, until the next rep starts
     var lastLogged: String?
