@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Screen 1: Training, Game Break Challenge, and with Pro, Backyard Session and Analytics.
-/// Training and Backyard Session ask Baseball or Softball first, from the bottom of the screen
-/// (a phone mount can cover the top).
+/// Screen 1. Free app: Baseball, Softball, Game Break Challenge, as it has always been.
+/// Pro: Training, Game Break Challenge, Backyard Session and Analytics; Training and Backyard Session ask
+/// Baseball or Softball first, from the bottom of the screen (a phone mount can cover the top).
 struct SportSelectionView: View {
     var onTraining: (Sport) -> Void = { _ in }
     var onGameBreak: () -> Void = {}
@@ -10,6 +10,9 @@ struct SportSelectionView: View {
     var onBackyard: ((Sport) -> Void)? = nil
     /// Pro only: Defensive Analytics
     var onRepHistory: (() -> Void)? = nil
+
+    /// The Pro layout once Pro has something to add; otherwise the free app's
+    private var isPro: Bool { onBackyard != nil || onRepHistory != nil }
 
     private enum Choice: Identifiable {
         case training, backyard
@@ -30,7 +33,13 @@ struct SportSelectionView: View {
 
             // Lower half: cards start near the middle, close to the logo
             VStack(spacing: 14) {
-                card("Training") { choosingSport = .training }
+                if isPro {
+                    card("Training") { choosingSport = .training }
+                } else {
+                    ForEach(Sport.allCases) { sport in
+                        card(sport.title) { onTraining(sport) }
+                    }
+                }
                 card("Game Break Challenge", action: onGameBreak)
                 if onBackyard != nil {
                     card("Backyard Session", pro: true) { choosingSport = .backyard }
