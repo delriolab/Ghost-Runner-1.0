@@ -34,6 +34,11 @@ struct SetupView: View {
         return String(format: customTimeEnabled ? "%.2f" : "%.1f", selectedTime)
     }
 
+    /// Pro's Backyard is on for this drill (and no custom time overrides it)
+    private var backyardActive: Bool {
+        !customTimeEnabled && pro?.backyard?.isOn.wrappedValue == true
+    }
+
     private var timeCaption: String {
         if customTimeEnabled { return "Custom time" }
         if let backyard = pro?.backyard, backyard.isOn.wrappedValue {
@@ -145,7 +150,9 @@ struct SetupView: View {
                 // Still editable, but dimmed while the custom time is in charge
                 .opacity(customTimeEnabled ? 0.4 : 1)
 
-                IntensityControl(selection: $intensity)
+                // Backyard is hair on fire by design: Routine and Pressure only
+                IntensityControl(selection: $intensity,
+                                 options: backyardActive ? [.routine, .pressure] : Intensity.allCases)
                     .opacity(customTimeEnabled ? 0.4 : 1)
 
                 if let pro {
@@ -325,10 +332,11 @@ struct PickerRow: View {
 /// Hair on fire uses the alert red, as on the website's preset cards.
 private struct IntensityControl: View {
     @Binding var selection: Intensity
+    var options: [Intensity] = Intensity.allCases
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(Intensity.allCases) { level in
+            ForEach(options) { level in
                 let selected = level == selection
                 let hot = level == .hairOnFire
                 Button {

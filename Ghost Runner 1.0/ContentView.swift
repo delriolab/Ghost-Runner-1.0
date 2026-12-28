@@ -117,6 +117,10 @@ struct ContentView: View {
         }
         .onChange(of: proEnabled) { clearRep() }
         .onChange(of: shouldListen) { _, listen in updateListening(listen) }
+        // Backyard has no Hair on fire (it's hair on fire by design): Pressure instead
+        .onChange(of: backyardApplies, initial: true) { _, on in
+            if on, intensity == .hairOnFire { intensity = .pressure }
+        }
         // Switching the mic takes a fresh start
         .onChange(of: bluetoothMic) {
             guard shouldListen else { return }
@@ -568,7 +572,8 @@ struct ContentView: View {
         var said: [String] = []
         // A drill name switches drills first, so a play called with it ("home to first, backhand") counts
         // Intensity applies from the next bat strike; a rep already running keeps its time
-        if let level = command.intensity, level != intensity {
+        // Backyard is hair on fire by design, so that call doesn't apply there
+        if let level = command.intensity, level != intensity, !(level == .hairOnFire && backyardApplies) {
             intensity = level
             said.append(level.title)
         }
