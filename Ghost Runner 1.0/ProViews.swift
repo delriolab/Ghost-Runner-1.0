@@ -21,7 +21,7 @@ struct ProTraining {
     var fielderOptions: [Fielder]
     /// The play called (Home to 1st only); nil in other drills
     var playType: Binding<String>?
-    /// Backyard distances (Home to 1st and 3rd to Home); nil in other drills
+    /// Backyard distances in a Backyard Session; nil in regular training
     var backyard: BackyardSetting? = nil
     /// "6 · Shortstop · Out" once logged, until the next rep starts
     var lastLogged: String?
@@ -30,9 +30,8 @@ struct ProTraining {
     var onUndo: () -> Void
 }
 
-/// Backyard on or off and the two measured distances, in feet
+/// A Backyard Session's two measured distances, in feet
 struct BackyardSetting {
-    var isOn: Binding<Bool>
     var toFielder: Binding<Int>
     var throwFeet: Binding<Int>
 }
@@ -1154,33 +1153,5 @@ struct VoiceLogView: View {
                     .disabled(log.entries.isEmpty)
             }
         }
-    }
-}
-
-// MARK: - Home and Settings
-
-/// Home screen card into Defensive Analytics (Pro only)
-struct RepHistoryCardLabel: View {
-    var body: some View {
-        HStack(alignment: .center) {
-            Text("Defensive Analytics")
-                .font(.title2.weight(.heavy))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text("PRO")
-                .font(.caption2.weight(.heavy))
-                .foregroundStyle(Theme.onAccent)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Theme.accent, in: Capsule())
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(Theme.accent)
-        }
-        .padding(.leading, 24)
-        .padding(.trailing, 20)
-        .frame(maxWidth: .infinity, minHeight: 80)
     }
 }

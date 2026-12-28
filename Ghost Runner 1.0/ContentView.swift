@@ -34,8 +34,9 @@ struct ContentView: View {
     // Pro: log each rep's outcome. Off by default; nothing below runs while it's off.
     @AppStorage(ProAccess.enabledKey) private var proEnabled = false
     @AppStorage("proFielder") private var fielderRaw = Fielder.team.rawValue
-    /// Backyard: Home to 1st scaled to two measured distances (feet)
-    @AppStorage("proBackyard") private var backyardOn = false
+    /// A Backyard Session (Pro, from the home screen): Home to 1st and 3rd to Home scaled to two
+    /// measured distances (feet). Ends when the coach goes back home.
+    @State private var backyardSession = false
     @AppStorage("proBackyardFielder") private var backyardFielder = 40
     @AppStorage("proBackyardThrow") private var backyardThrow = 30
     @AppStorage(VoiceListener.bluetoothMicKey) private var bluetoothMic = false
@@ -70,10 +71,25 @@ struct ContentView: View {
         proEnabled && voiceEnabled && !path.isEmpty && !showGameBreak && scenePhase == .active
     }
 
+    /// The home screen: Training, Game Break, and with Pro, Backyard Session and Analytics
+    private var home: SportSelectionView {
+        var view = SportSelectionView(onTraining: { sport in startTraining(sport) },
+                                      onGameBreak: { showGameBreak = true })
+        if proEnabled {
+            view.onBackyard = { sport in startBackyard(sport) }
+            if ProStore.shared.container != nil { view.onRepHistory = { showRepHistory = true } }
+        }
+        return view
+    }
+
+    private func startTraining(_ sport: Sport) {
+        backyardSession = false
+        path.append(sport)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            SportSelectionView(onGameBreak: { showGameBreak = true },
-                               onRepHistory: proEnabled && ProStore.shared.container != nil ? { showRepHistory = true } : nil)
+            home
                 .navigationDestination(isPresented: $showGameBreak) {
                     GameBreakHomeView(bleManager: bleManager)
                 }
@@ -108,9 +124,10 @@ struct ContentView: View {
                 savedSport = sport.rawValue
                 // The team or player being trained sets the age group (and so the ghost runner times)
                 if proEnabled, levelOfCurrentTraining != nil { pickTraining(currentTraining) }
-            } else if paused {
-                // Back on sport selection: never leave the timer paused
-                paused = false
+            } else {
+                backyardSession = false
+                // Back on the home screen: never leave the timer paused
+                if paused { paused = false }
             }
             resetTagUp()
             clearRep()
@@ -206,24 +223,34 @@ struct ContentView: View {
         path.last ?? Sport(rawValue: savedSport) ?? .baseball
     }
 
-    /// The coach's custom time when it's switched on; else the backyard time (Pro, Home to 1st);
+    /// In a Backyard Session the backyard time; else the coach's custom time when it's switched on;
     /// otherwise the standard time from the table
     private var selectedTime: Double? {
-        if customTimeEnabled, customTime > 0 {
-            return customTime
-        }
         if backyardApplies, let full = standardTime {
             return Backyard.time(full: full, drill: drill(for: currentSport), position: currentFielder.position,
                                  sport: currentSport,
                                  category: category(for: currentSport),
                                  toFielder: Double(backyardFielder), throwFeet: Double(backyardThrow))
         }
+        if customTimeEnabled, customTime > 0 {
+            return customTime
+        }
         return standardTime
     }
 
-    /// Backyard scales Home to 1st and 3rd to Home, with Pro on and no custom time
+    /// A Backyard Session scales Home to 1st and 3rd to Home (Pro only)
     private var backyardApplies: Bool {
-        proEnabled && backyardOn && !customTimeEnabled && Backyard.drills.contains(drill(for: currentSport))
+        proEnabled && backyardSession && Backyard.drills.contains(drill(for: currentSport))
+    }
+
+    /// Backyard Session from the home screen: the sport's training screen in backyard mode, starting
+    /// on Home to 1st unless it's already on one of Backyard's two drills
+    private func startBackyard(_ sport: Sport) {
+        if !Backyard.drills.contains(drill(for: sport)) {
+            drillBinding(for: sport).wrappedValue = PlayType.drill
+        }
+        backyardSession = true
+        path.append(sport)
     }
 
     private var standardTime: Double? {
@@ -521,8 +548,7 @@ struct ContentView: View {
             fielder: Binding(get: { currentFielder.rawValue }, set: pickFielder),
             fielderOptions: fielderOptions,
             playType: playTypesApply ? Binding(get: { playTypeRaw }, set: pickPlayType) : nil,
-            backyard: Backyard.drills.contains(drill(for: currentSport))
-                ? BackyardSetting(isOn: $backyardOn, toFielder: $backyardFielder, throwFeet: $backyardThrow) : nil,
+            backyard: backyardApplies ? BackyardSetting(toFielder: $backyardFielder, throwFeet: $backyardThrow) : nil,
             lastLogged: lastLogged.map { "\($0.fielderLabel) · \($0.outcome.title)" },
             voice: voiceEnabled ? VoiceDisplay(status: voice.status) : nil,
             onUndo: undoLastRep

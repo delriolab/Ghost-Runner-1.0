@@ -31,20 +31,17 @@ struct SetupView: View {
         }
         guard let selectedTime else { return "—" }
         // Custom times move in 0.05 s steps, so they need hundredths
-        return String(format: customTimeEnabled ? "%.2f" : "%.1f", selectedTime)
+        return String(format: customTimeEnabled && !backyardActive ? "%.2f" : "%.1f", selectedTime)
     }
 
-    /// Pro's Backyard is on for this drill (and no custom time overrides it)
-    private var backyardActive: Bool {
-        !customTimeEnabled && pro?.backyard?.isOn.wrappedValue == true
-    }
+    /// A Backyard Session (Pro)
+    private var backyardActive: Bool { pro?.backyard != nil }
 
     private var timeCaption: String {
-        if customTimeEnabled { return "Custom time" }
-        if let backyard = pro?.backyard, backyard.isOn.wrappedValue {
+        if let backyard = pro?.backyard {
             return "Backyard time · \(backyard.toFielder.wrappedValue) ft / \(backyard.throwFeet.wrappedValue) ft throw"
         }
-        return "Ghost runner time"
+        return customTimeEnabled ? "Custom time" : "Ghost runner time"
     }
 
 
@@ -151,12 +148,12 @@ struct SetupView: View {
                 }
                 .card()
                 // Still editable, but dimmed while the custom time is in charge
-                .opacity(customTimeEnabled ? 0.4 : 1)
+                .opacity(customTimeEnabled && !backyardActive ? 0.4 : 1)
 
                 // Backyard is hair on fire by design: Routine and Pressure only
                 IntensityControl(selection: $intensity,
                                  options: backyardActive ? [.routine, .pressure] : Intensity.allCases)
-                    .opacity(customTimeEnabled ? 0.4 : 1)
+                    .opacity(customTimeEnabled && !backyardActive ? 0.4 : 1)
 
                 if let pro {
                     FielderCard(trainingFor: pro.trainingFor, trainingOptions: pro.trainingOptions,
@@ -165,10 +162,9 @@ struct SetupView: View {
 
                 if let backyard = pro?.backyard {
                     BackyardCard(setting: backyard)
-                        .opacity(customTimeEnabled ? 0.4 : 1)
+                } else {
+                    CustomTimeCard(isOn: $customTimeEnabled, time: $customTime)
                 }
-
-                CustomTimeCard(isOn: $customTimeEnabled, time: $customTime)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -181,7 +177,7 @@ struct SetupView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.background)
-        .navigationTitle(sport.title)
+        .navigationTitle(backyardActive ? "Backyard · \(sport.title)" : sport.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -506,25 +502,9 @@ private struct BackyardCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Toggle(isOn: setting.isOn) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Backyard")
-                        .foregroundStyle(Theme.label)
-                    Text("Game pressure in a small space")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.label.opacity(0.8))
-                }
-            }
-            .tint(Theme.accent)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 60)
-
-            if setting.isOn.wrappedValue {
-                divider
-                FeetStepper(label: "You to fielder", feet: setting.toFielder)
-                divider
-                FeetStepper(label: "Throw", feet: setting.throwFeet)
-            }
+            FeetStepper(label: "You to fielder", feet: setting.toFielder)
+            divider
+            FeetStepper(label: "Throw", feet: setting.throwFeet)
         }
         .card()
     }
