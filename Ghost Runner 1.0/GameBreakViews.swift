@@ -388,19 +388,22 @@ private struct GameButton: View {
     }
 }
 
-/// Reset while timing; Redo or Next after a result (Next also happens on its own);
-/// and the developer tap simulator.
+/// Redo turn while timing (an accidental start); Redo or Next after a result (Next also happens on
+/// its own); Redo last turn once a turn has counted (Tournament and 1 v 1); and the developer tap simulator.
 private struct GameControls: View {
     @ObservedObject var engine: GameBreakEngine
     let nextTitle: String
     let simulateTaps: Bool
+    /// Takes back the last turn that counted; nil when there isn't one (or in Free Play)
+    var onRedoLast: (() -> Void)? = nil
 
-    /// Nothing to show while ready or not ready (unless simulating), so no bar at all
+    /// Nothing to show while ready or not ready (unless simulating or a turn can be taken back)
     private var hasButtons: Bool {
         if simulateTaps { return true }
         switch engine.phase {
         case .timing, .result: return true
-        default: return false
+        case .ready: return onRedoLast != nil
+        case .notReady: return false
         }
     }
 
@@ -412,7 +415,8 @@ private struct GameControls: View {
         VStack(spacing: 10) {
             switch engine.phase {
             case .timing:
-                GameButton(title: "Reset") { engine.reset() }
+                // Started by accident: the same player goes again
+                GameButton(title: "Redo turn") { engine.reset() }
             case .result:
                 HStack(spacing: 10) {
                     GameButton(title: "Redo") { engine.redo() }
@@ -420,7 +424,11 @@ private struct GameControls: View {
                         GameButton(title: nextLabel(at: context.date), primary: true) { engine.acceptResult() }
                     }
                 }
-            default:
+            case .ready:
+                if let onRedoLast {
+                    GameButton(title: "Redo last turn", action: onRedoLast)
+                }
+            case .notReady:
                 EmptyView()
             }
             if simulateTaps {
@@ -680,7 +688,8 @@ private struct TournamentPlayView: View {
                 Text("All scores will be cleared.")
             }
             .safeAreaInset(edge: .bottom) {
-                GameControls(engine: engine, nextTitle: "NEXT", simulateTaps: simulateTaps)
+                GameControls(engine: engine, nextTitle: "NEXT", simulateTaps: simulateTaps,
+                             onRedoLast: redoLastTurn)
             }
             .onAppear {
                 // The tournament plays to the target it started with
@@ -707,6 +716,12 @@ private struct TournamentPlayView: View {
     private var canRedo: Bool {
         if case .result = engine.phase { return true }
         return store.beforeLastAttempt != nil
+    }
+
+    /// The on-screen "Redo last turn", once a turn has counted
+    private var redoLastTurn: (() -> Void)? {
+        guard store.beforeLastAttempt != nil else { return nil }
+        return { redoLastAttempt() }
     }
 
     /// A result on screen is simply thrown away; otherwise the last recorded attempt is taken back
@@ -962,7 +977,8 @@ struct DuelView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .safeAreaInset(edge: .bottom) {
-                    GameControls(engine: engine, nextTitle: "NEXT", simulateTaps: simulateTaps)
+                    GameControls(engine: engine, nextTitle: "NEXT", simulateTaps: simulateTaps,
+                                 onRedoLast: redoLastTurn)
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -1002,6 +1018,12 @@ struct DuelView: View {
     private var canRedo: Bool {
         if case .result = engine.phase { return true }
         return beforeLastAttempt != nil
+    }
+
+    /// The on-screen "Redo last turn", once a turn has counted
+    private var redoLastTurn: (() -> Void)? {
+        guard beforeLastAttempt != nil else { return nil }
+        return { redoLastAttempt() }
     }
 
     /// A result on screen is thrown away; otherwise the last recorded try is taken back
