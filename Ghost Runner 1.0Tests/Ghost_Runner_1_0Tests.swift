@@ -254,13 +254,13 @@ struct TournamentTests {
         #expect(t.players[t.semifinals[1].a] == "P2" && t.players[t.semifinals[1].b] == "P3")
     }
 
-    @Test func rankingUsesAverageScoreNotAverageTime() {
-        // Close: three 0.010 misses are all PERFECT 100s.
-        // Spotty: two exact hits and a 0.025 miss average 98.3, even though its average time is closer.
-        var t = Tournament(players: ["Spotty", "Close"])
-        for e in [0, 0, 25] { t.record(attempt(e)) }
-        for e in [10, -10, 10] { t.record(attempt(e)) }
-        #expect(t.standings.map { t.players[$0.player] } == ["Close", "Spotty"])
+    @Test func theWorstQualifyingTryIsDropped() {
+        // Spotty: two perfect tries and a 0.200 miss (60); the miss is dropped, so 100.
+        // Steady: three 0.030 misses (94 each): 94.
+        var t = Tournament(players: ["Steady", "Spotty"])
+        for e in [30, -30, 30] { t.record(attempt(e)) }
+        for e in [0, 0, 200] { t.record(attempt(e)) }
+        #expect(t.standings.map { t.players[$0.player] } == ["Spotty", "Steady"])
         #expect(t.standings.first?.averageScore == 100)
     }
 
@@ -272,7 +272,7 @@ struct TournamentTests {
         #expect(t.standings.first.map { t.players[$0.player] } == "Steady")
     }
 
-    @Test func semifinalPlayersTakeTheirTriesInARowAndChampionshipIsFiveEach() {
+    @Test func semifinalPlayersTakeTheirTriesInARowAndChampionshipIsFourEach() {
         let errors = ["A": 5, "B": 30, "C": 45, "D": 60]        // scores 100, 94, 91, 88
         var t = Tournament(players: ["A", "B", "C", "D"])
         for _ in 0..<12 { play(&t, errors) }
@@ -283,8 +283,9 @@ struct TournamentTests {
         }
         #expect(semiOrder == ["A", "A", "A", "D", "D", "D"])
         for _ in 0..<6 { play(&t, errors) }
-        #expect(t.championship?.attemptsEach == 5)
-        for _ in 0..<10 { play(&t, errors) }
+        #expect(t.championship?.attemptsEach == 4)
+        #expect(t.championship?.countedEach == 3)
+        for _ in 0..<8 { play(&t, errors) }
         #expect(t.champion.map { t.players[$0] } == "A")
         #expect(t.currentTurn == nil)
     }
@@ -292,7 +293,7 @@ struct TournamentTests {
     @Test func tiedMatchGoesToSuddenDeath() {
         var t = Tournament(players: ["A", "B"])
         for _ in 0..<6 { t.record(attempt(20)) }              // qualifying all tied -> both advance
-        for _ in 0..<10 { t.record(attempt(20)) }             // championship tied
+        for _ in 0..<8 { t.record(attempt(20)) }              // championship tied
         #expect(t.championship?.inSuddenDeath == true)
         #expect(t.currentTurn?.detail == "Sudden death")
         t.record(attempt(15))                                   // A
@@ -344,6 +345,27 @@ struct TournamentStoreTests {
     }
 }
 
+struct BestOfTests {
+    @Test func dropsTheWorstOnceAllTriesAreIn() {
+        #expect(BestOf.counted([90, 100], keep: 2) == [100, 90])        // nothing dropped yet
+        #expect(BestOf.counted([90, 60, 100], keep: 2) == [100, 90])
+        #expect(BestOf.dropped([90, 60, 100], keep: 2) == [1])
+        #expect(BestOf.dropped([90, 100], keep: 2) == [])
+        #expect(BestOf.dropped([80, 95, 80, 90], keep: 3) == [2])        // the later of two equal scores
+        #expect(BestOf.average([90, 60, 100], keep: 2) == 95)
+        #expect(BestOf.average([], keep: 2) == nil)
+    }
+
+    @Test func aMatchCountsAllButTheWorst() {
+        var m = Match(a: 0, b: 1, attemptsEach: 4)
+        for e in [0, 0, 0, 400] { m.record(GameAttempt(elapsedMs: T + e), for: 0) }   // 100 ×3, one awful
+        for e in [30, 30, 30, 30] { m.record(GameAttempt(elapsedMs: T + e), for: 1) } // 94 ×4
+        #expect(m.aTotalScore == 300)
+        #expect(m.bTotalScore == 282)
+        #expect(m.winner == 0)
+    }
+}
+
 struct DuelTests {
 
     private func attempt(_ errorMs: Int) -> GameAttempt { GameAttempt(elapsedMs: T + errorMs) }
@@ -356,6 +378,15 @@ struct DuelTests {
             duel.record(attempt(20))
         }
         #expect(order == [0, 0, 0, 1, 1, 1])
+    }
+
+    @Test func theWorstTryIsDropped() {
+        var duel = Duel()
+        for e in [0, 0, 400] { duel.record(attempt(e)) }       // 100, 100, (20 dropped)
+        for e in [30, 30, 30] { duel.record(attempt(e)) }      // 94, 94, 94
+        #expect(duel.averageScore(0) == 100)
+        #expect(duel.dropped(0) == [2])
+        #expect(duel.winner == 0)
     }
 
     @Test func higherAverageScoreWins() {

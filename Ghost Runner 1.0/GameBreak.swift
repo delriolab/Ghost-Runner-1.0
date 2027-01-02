@@ -50,6 +50,33 @@ struct GameAttempt: Codable, Equatable {
     }
 }
 
+/// Best-of scoring: once a player has taken all their tries, the worst one is dropped, so one bad
+/// turn (a fumble, a distraction) doesn't decide a match
+enum BestOf {
+    /// The scores that count: the best `keep` of them (all of them while there are no more than that)
+    static func counted(_ scores: [Int], keep: Int) -> [Int] {
+        Array(scores.sorted(by: >).prefix(keep))
+    }
+
+    static func total(_ scores: [Int], keep: Int) -> Int {
+        counted(scores, keep: keep).reduce(0, +)
+    }
+
+    /// Average of the scores that count; nil before the first try
+    static func average(_ scores: [Int], keep: Int) -> Double? {
+        let counting = counted(scores, keep: keep)
+        return counting.isEmpty ? nil : Double(counting.reduce(0, +)) / Double(counting.count)
+    }
+
+    /// Which tries are dropped (by index): the lowest beyond `keep`, the later one of equal scores;
+    /// none until there are more tries than `keep`
+    static func dropped(_ scores: [Int], keep: Int) -> Set<Int> {
+        guard scores.count > keep else { return [] }
+        let best = scores.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
+        return Set(best.dropFirst(keep))
+    }
+}
+
 enum GameBreakScoring {
     /// The target before it became selectable; still used for older saved tournaments
     static let defaultTargetMs = 4000

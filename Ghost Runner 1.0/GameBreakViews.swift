@@ -136,7 +136,7 @@ private struct GameSelectView: View {
                 NavigationLink {
                     DuelView(engine: engine, targetMs: targetMs, targetLabel: targetLabel, simulateTaps: simulateTaps)
                 } label: {
-                    ModeCardLabel(title: "1 v 1", subtitle: "Player 1 vs Player 2, 3 tries each")
+                    ModeCardLabel(title: "1 v 1", subtitle: "Player 1 vs Player 2, best 2 of 3 tries")
                 }
                 NavigationLink {
                     TournamentView(engine: engine, store: store, targetMs: targetMs, targetLabel: targetLabel,
@@ -568,7 +568,7 @@ private struct TournamentSetupView: View {
                 }
                 .listRowBackground(Theme.card)
             } footer: {
-                Text("Target \(GameBreakScoring.seconds(targetMs)) s (\(targetLabel), Home to 1st). Each player takes 3 tries in a row, then passes the puck. The 4 best average scores play the Final Four.")
+                Text("Target \(GameBreakScoring.seconds(targetMs)) s (\(targetLabel), Home to 1st). Each player takes 3 tries in a row, then passes the puck; the best 2 count. The top 4 play the Final Four: semifinals best 2 of 3, championship best 3 of 4.")
                     .foregroundStyle(Theme.label)
             }
 
@@ -764,7 +764,9 @@ private struct StandingsList: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.text)
                         Spacer()
-                        AttemptDots(done: standing.attempts, total: Tournament.qualifyingAttempts)
+                        AttemptDots(done: standing.attempts, total: Tournament.qualifyingAttempts,
+                                    dropped: BestOf.dropped(tournament.qualifying[standing.player].map(\.score),
+                                                            keep: Tournament.qualifyingCounted))
                         Text(averageScoreText(standing.averageScore))
                             .font(.body.weight(.bold))
                             .monospacedDigit()
@@ -779,7 +781,7 @@ private struct StandingsList: View {
                 }
             }
             .card()
-            Text("Top \(tournament.advancingCount) average scores advance")
+            Text("Best 2 of 3 count · top \(tournament.advancingCount) advance")
                 .font(.footnote)
                 .foregroundStyle(Theme.label)
                 .padding(.horizontal, 16)
@@ -787,19 +789,27 @@ private struct StandingsList: View {
     }
 }
 
+/// One dot per try: filled once taken, an outline for the dropped (worst) one
 private struct AttemptDots: View {
     let done: Int
     let total: Int
+    var dropped: Set<Int> = []
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<total, id: \.self) { i in
-                Circle()
-                    .fill(i < done ? Theme.accent : Theme.divider)
-                    .frame(width: 6, height: 6)
+                if dropped.contains(i) {
+                    Circle()
+                        .strokeBorder(Theme.label, lineWidth: 1)
+                        .frame(width: 6, height: 6)
+                } else {
+                    Circle()
+                        .fill(i < done ? Theme.accent : Theme.divider)
+                        .frame(width: 6, height: 6)
+                }
             }
         }
-        .accessibilityLabel("\(done) of \(total) tries")
+        .accessibilityLabel("\(done) of \(total) tries" + (dropped.isEmpty ? "" : ", worst one dropped"))
     }
 }
 
@@ -828,7 +838,7 @@ private struct MatchCard: View {
     }
 
     private func side(player: Int, attempts: [GameAttempt]) -> some View {
-        let average = attempts.isEmpty ? nil : Double(attempts.map(\.score).reduce(0, +)) / Double(attempts.count)
+        let average = match.averageScore(attempts)
         let won = match.winner == player
         return VStack(spacing: 4) {
             Text(players[player])
@@ -840,7 +850,8 @@ private struct MatchCard: View {
                 .font(.title2.weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
-            AttemptDots(done: attempts.count, total: match.attemptsEach)
+            AttemptDots(done: attempts.count, total: match.attemptsEach,
+                        dropped: BestOf.dropped(attempts.map(\.score), keep: match.countedEach))
         }
         .frame(maxWidth: .infinity)
     }
@@ -880,7 +891,7 @@ private struct ChampionView: View {
     var body: some View {
         if let tournament = store.tournament, let champion = tournament.champion, let match = tournament.championship {
             let attempts = champion == match.a ? match.aAttempts : match.bAttempts
-            let average = Double(attempts.map(\.score).reduce(0, +)) / Double(max(attempts.count, 1))
+            let average = match.averageScore(attempts) ?? 0
             let allAttempts = tournament.qualifying[champion] + attempts
             let closest = allAttempts.min { $0.absErrorMs < $1.absErrorMs }
 
@@ -1065,6 +1076,7 @@ private struct DuelScoreboard: View {
     private func column(_ player: Int) -> some View {
         let isUp = upNow == player
         let tries = duel.attempts[player]
+        let dropped = duel.dropped(player)
         return VStack(spacing: 6) {
             Text(Duel.names[player].uppercased())
                 .font(.caption.weight(.heavy))
@@ -1079,10 +1091,12 @@ private struct DuelScoreboard: View {
                 .foregroundStyle(Theme.label)
             HStack(spacing: 6) {
                 ForEach(0..<Duel.attemptsEach, id: \.self) { i in
+                    // The dropped (worst) try is struck through and grayed
                     Text(i < tries.count ? "\(tries[i].score)" : "–")
                         .font(.footnote.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(i < tries.count ? Theme.text : Theme.label)
+                        .strikethrough(dropped.contains(i))
+                        .foregroundStyle(i < tries.count && !dropped.contains(i) ? Theme.text : Theme.label)
                         .frame(minWidth: 32, minHeight: 26)
                         .background(Theme.background, in: Capsule())
                 }

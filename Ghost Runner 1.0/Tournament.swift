@@ -3,18 +3,20 @@ import Combine
 
 // MARK: - Game Break tournament
 //
-// Each player takes all their attempts in a row, then passes the puck.
-// Qualifying: 3 attempts each, ranked by average score (best single score
-// breaks ties, then sudden death). Top 4 play
-// semifinals (#1 v #4, #2 v #3, 3 attempts each); the winners play a
-// 5-attempt championship, each won by the higher average score. With 2-3
-// players the top 2 go straight to the championship. Any tied match goes
-// to sudden death: one attempt each, higher score (then closer time) wins.
+// Each player takes all their attempts in a row, then passes the puck. Each player's worst attempt
+// in a round is dropped (see BestOf).
+// Qualifying: best 2 of 3, ranked by average score (best single score breaks ties, then sudden
+// death). Top 4 play semifinals (#1 v #4, #2 v #3, best 2 of 3); the winners play a best 3 of 4
+// championship, each won by the higher score. With 2-3 players the top 2 go straight to the
+// championship. Any tied match goes to sudden death: one attempt each, higher score (then closer
+// time) wins.
 
 struct Tournament: Codable, Equatable {
     static let qualifyingAttempts = 3
+    /// Qualifying scores that count: the best 2 of 3
+    static let qualifyingCounted = 2
     static let semifinalAttempts = 3
-    static let finalAttempts = 5
+    static let finalAttempts = 4
     static let minimumPlayers = 2
 
     var players: [String]
@@ -112,13 +114,13 @@ struct Tournament: Codable, Equatable {
         let bestScore: Int?
     }
 
-    /// Qualifying standings: highest average score first; players without attempts last
+    /// Qualifying standings: highest average of the best 2 scores first; players without attempts last
     var standings: [Standing] {
         players.indices.map { i in
             let scores = qualifying[i].map(\.score)
             return Standing(player: i,
                             attempts: scores.count,
-                            averageScore: scores.isEmpty ? nil : Double(scores.reduce(0, +)) / Double(scores.count),
+                            averageScore: BestOf.average(scores, keep: Self.qualifyingCounted),
                             bestScore: scores.max())
         }
         .sorted { a, b in
@@ -177,8 +179,16 @@ struct Match: Codable, Equatable {
     var suddenDeathA: [GameAttempt] = []
     var suddenDeathB: [GameAttempt] = []
 
-    var aTotalScore: Int { aAttempts.map(\.score).reduce(0, +) }
-    var bTotalScore: Int { bAttempts.map(\.score).reduce(0, +) }
+    /// Every attempt but the worst counts: best 2 of 3, best 3 of 4
+    var countedEach: Int { max(attemptsEach - 1, 1) }
+
+    var aTotalScore: Int { BestOf.total(aAttempts.map(\.score), keep: countedEach) }
+    var bTotalScore: Int { BestOf.total(bAttempts.map(\.score), keep: countedEach) }
+
+    /// Average of the scores that count for one side
+    func averageScore(_ attempts: [GameAttempt]) -> Double? {
+        BestOf.average(attempts.map(\.score), keep: countedEach)
+    }
 
     var regulationDone: Bool {
         aAttempts.count >= attemptsEach && bAttempts.count >= attemptsEach
@@ -186,7 +196,7 @@ struct Match: Codable, Equatable {
 
     var inSuddenDeath: Bool { regulationDone && aTotalScore == bTotalScore && winner == nil }
 
-    /// Higher total (same as higher average) score wins; a tie goes to sudden death
+    /// Higher total of the counted scores wins; a tie goes to sudden death
     var winner: Int? {
         guard regulationDone else { return nil }
         if aTotalScore != bTotalScore { return aTotalScore > bTotalScore ? a : b }

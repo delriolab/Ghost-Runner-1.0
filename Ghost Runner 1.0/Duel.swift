@@ -2,12 +2,14 @@ import Foundation
 
 // MARK: - 1 v 1
 //
-// Player 1 takes 3 tries in a row, then Player 2 takes 3. The higher
-// average score wins. A tie goes to sudden death: one try each, higher
+// Player 1 takes 3 tries in a row, then Player 2 takes 3. Each player's worst
+// try is dropped: the higher average of the best 2 wins. A tie goes to sudden death: one try each, higher
 // score wins (closer time if the scores match), repeated until decided.
 
 struct Duel: Equatable {
     static let attemptsEach = 3
+    /// Scores that count: the best 2 of 3
+    static let countedEach = 2
     static let names = ["Player 1", "Player 2"]
 
     /// Target locked in for this match
@@ -27,11 +29,14 @@ struct Duel: Equatable {
 
     var regulationDone: Bool { attempts.allSatisfy { $0.count >= Self.attemptsEach } }
 
-    /// Average score so far, nil before the first try
+    /// Average of the best 2 scores so far (all of them before the third try), nil before the first
     func averageScore(_ player: Int) -> Double? {
-        let scores = attempts[player].map(\.score)
-        guard !scores.isEmpty else { return nil }
-        return Double(scores.reduce(0, +)) / Double(scores.count)
+        BestOf.average(attempts[player].map(\.score), keep: Self.countedEach)
+    }
+
+    /// Player's dropped try, by index (none until all 3 are in)
+    func dropped(_ player: Int) -> Set<Int> {
+        BestOf.dropped(attempts[player].map(\.score), keep: Self.countedEach)
     }
 
     var inSuddenDeath: Bool { regulationDone && winner == nil }
